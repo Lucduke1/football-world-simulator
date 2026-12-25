@@ -285,7 +285,7 @@ mod tests {
         let w = world();
         for lvl in 2..=9u8 {
             let lo = params::generated_level_gen(lvl);
-            let g: Vec<i32> = w.players.iter().filter(|p| p.club.map(|c| w.level(c)) == Some(lvl) && !p.uid.starts_with("CAREER")).map(|p| p.gen() as i32).collect();
+            let g: Vec<i32> = w.players.iter().filter(|p| p.team == 0 && p.club.map(|c| w.level(c)) == Some(lvl) && p.club.map(|c| !w.is_foreign(c)).unwrap_or(false) && !p.uid.starts_with("CAREER")).map(|p| p.gen() as i32).collect();
             let mean = g.iter().sum::<i32>() / g.len() as i32; eprintln!("niv {lvl} moy {mean} min {} max {}", g.iter().min().unwrap(), g.iter().max().unwrap());
             let inside = g.iter().filter(|&&x| x >= lo - 3 && x <= lo + 15 + 3).count();
             assert!(inside * 100 / g.len() >= 90, "niveau {lvl} : {} % dans {}–{}", inside * 100 / g.len(), lo, lo + 15);

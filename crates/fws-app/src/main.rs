@@ -1180,6 +1180,7 @@ fn clubs_list(state: State<AppState>, query: String) -> CmdResult<Vec<ClubRow>> 
     with_sim(&state, |w| {
         let q = fws_rules::pyramid::normalize(&query);
         let mut v: Vec<usize> = (0..w.clubs.len())
+            .filter(|&c| w.clubs[c].country == "MIR")
             .filter(|&c| {
                 q.is_empty()
                     || fws_rules::pyramid::normalize(&w.clubs[c].name).contains(&q)
@@ -1420,6 +1421,45 @@ fn mfa_close(state: State<AppState>, role: String, id: u32, outcome: String, poi
 }
 
 #[tauri::command]
+fn euro_state(state: State<AppState>) -> CmdResult<serde_json::Value> {
+    with_sim(&state, |w| {
+        const STAGES: [&str; 7] = ["Phase de ligue", "Barrages", "Huitièmes", "Quarts", "Demi-finales", "Finale", "Terminée"];
+        let cups: Vec<_> = w.euro.iter().map(|e| {
+            let table: Vec<_> = w.euro_table(e.cup).iter().enumerate().map(|(i, r)| serde_json::json!({
+                "rank": i + 1, "uid": w.clubs[r.club].uid, "name": w.clubs[r.club].name, "country": w.clubs[r.club].country,
+                "mireva": w.clubs[r.club].country == "MIR", "p": r.played, "w": r.won, "d": r.drawn, "l": r.lost,
+                "gf": r.gf, "ga": r.ga, "pts": r.points })).collect();
+            serde_json::json!({ "cup": e.cup, "name": fws_sim::euro::NAMES[e.cup as usize], "season": e.season,
+                "stage": STAGES[(e.stage as usize).min(6)], "winner": e.winner.map(|c| w.clubs[c].name.clone()), "table": table })
+        }).collect();
+        serde_json::json!({ "season": w.season, "cups": cups })
+    })
+}
+
+#[tauri::command]
+fn academy_state(state: State<AppState>, club_uid: String) -> CmdResult<serde_json::Value> {
+    with_sim(&state, |w| {
+        let c = club_idx(w, &club_uid).unwrap_or(0);
+        let pl: Vec<_> = w.players.iter().filter(|p| p.club == Some(c) && p.team != 0).map(|p| serde_json::json!({
+            "uid": p.uid, "name": p.name, "team": p.team, "age": w.season - p.birth.0, "pos": p.pos.label(),
+            "gen": p.gen(), "potential": p.potential, "apps": p.stats.apps, "goals": p.stats.goals, "assists": p.stats.assists,
+            "clean": p.stats.clean_sheets, "rating": if p.stats.apps > 0 { p.stats.rating_sum as f32 / p.stats.apps as f32 / 10.0 } else { 0.0 } })).collect();
+        serde_json::json!({ "club": w.clubs[c].name, "quality": w.clubs[c].academy, "controlled": w.clubs[c].controlled,
+            "point_cost": fws_sim::params::academy_point_cost(w.level(c)), "players": pl })
+    })
+}
+
+#[tauri::command]
+fn academy_promote(state: State<AppState>, player_uid: String) -> CmdResult<String> {
+    mutate(&state, |w| { let p = player_idx(w, &player_uid)?; w.promote(p) })
+}
+
+#[tauri::command]
+fn academy_invest(state: State<AppState>, club_uid: String, euros: i64) -> CmdResult<String> {
+    mutate(&state, |w| { let c = club_idx(w, &club_uid)?; w.invest_academy(c, euros) })
+}
+
+#[tauri::command]
 fn mfa_state(state: State<AppState>) -> CmdResult<serde_json::Value> {
     with_sim(&state, |w| {
         let lic: Vec<_> = w.clubs.iter().filter(|c| !c.licence).map(|c| (c.uid.clone(), c.name.clone())).collect();
@@ -1635,6 +1675,10 @@ fn main() {
             mfa_investigate,
             mfa_close,
             mfa_state,
+            euro_state,
+            academy_state,
+            academy_promote,
+            academy_invest,
             contract_renew,
             contract_release,
             records,

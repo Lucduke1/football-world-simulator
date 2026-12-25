@@ -110,6 +110,22 @@ pub struct Club {
     /// Licence MFA ; un club sans licence ne peut pas monter.
     #[serde(default = "yes")]
     pub licence: bool,
+    /// Pays (code). « MIR » = club de la pyramide de Miréva ; autre = club étranger (compétitions européennes seulement).
+    #[serde(default = "mir")]
+    pub country: String,
+    /// Fourchette de GEN du club étranger (base mondiale), pour compléter son effectif.
+    #[serde(default)]
+    pub gen_range: Option<(u8, u8)>,
+    /// Qualité du centre de formation (1–99).
+    #[serde(default = "fifty")]
+    pub academy: u8,
+}
+
+fn mir() -> String {
+    "MIR".into()
+}
+fn fifty() -> u8 {
+    50
 }
 
 fn yes() -> bool {
@@ -142,6 +158,8 @@ pub struct SeasonStats {
     pub yellows: u16,
     pub reds: u16,
     pub rating_sum: u32,
+    #[serde(default)]
+    pub clean_sheets: u16,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -166,6 +184,9 @@ pub struct Player {
     pub provenance: Provenance,
     pub retired: bool,
     pub stats: SeasonStats,
+    /// 0 = équipe première, 19 = U19, 17 = U17 (centre de formation).
+    #[serde(default)]
+    pub team: u8,
     pub career_goals: u32,
     pub career_apps: u32,
     /// GEN fixé à la main par l'EFL Manager : jamais écrasé par la progression (§28).
@@ -225,6 +246,14 @@ pub enum Competition {
         leg: u8,
     },
     Friendly,
+    /// Coupes d'Europe : cup 0 = Ligue des Champions, 1 = Europa League, 2 = Conférence League ;
+    /// stage 0 = phase de ligue (md = journée), 1 = barrages, 2 = huitièmes, 3 = quarts, 4 = demies, 5 = finale.
+    Euro {
+        cup: u8,
+        stage: u8,
+        leg: u8,
+        md: u8,
+    },
 }
 
 impl Competition {
@@ -250,6 +279,18 @@ impl Competition {
                 if *leg == 1 { "aller" } else { "retour" }
             ),
             Competition::Friendly => "Match amical".into(),
+            Competition::Euro { cup, stage, leg, md } => {
+                let n = crate::euro::NAMES[*cup as usize];
+                let lg = if *leg == 1 { "aller" } else { "retour" };
+                match stage {
+                    0 => format!("{n} · phase de ligue J{md}"),
+                    1 => format!("{n} · barrages ({lg})"),
+                    2 => format!("{n} · huitièmes ({lg})"),
+                    3 => format!("{n} · quarts ({lg})"),
+                    4 => format!("{n} · demi-finales ({lg})"),
+                    _ => format!("{n} · finale"),
+                }
+            }
         }
     }
 }

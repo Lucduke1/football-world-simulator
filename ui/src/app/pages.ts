@@ -6,6 +6,8 @@ export const PAGES: PageDef[] = [
   { id: "calendrier", label: "Calendrier", icon: "▦" },
   { id: "championnats", label: "Ligues", icon: "≡" },
   { id: "competitions", label: "Coupes", icon: "◆" },
+  { id: "europe", label: "Europe", icon: "★" },
+  { id: "academie", label: "Académie", icon: "✚" },
   { id: "clubs", label: "Clubs", icon: "◈" },
   { id: "joueurs", label: "Joueurs", icon: "●" },
   { id: "entraineurs", label: "Entraîneurs", icon: "◐" },

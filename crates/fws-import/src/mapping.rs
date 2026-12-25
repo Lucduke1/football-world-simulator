@@ -66,6 +66,11 @@ fn score(entity: Entity, sheet: &Sheet) -> i32 {
 /// Devine l'entité d'une feuille et propose la correspondance de ses colonnes.
 /// Une feuille sans au moins une colonne d'identifiant reconnue n'est pas proposée (feuille « Lisez-moi », etc.).
 pub fn propose(sheet: &Sheet) -> Option<ColumnMapping> {
+    // Feuilles de gestion (contrats, finances, droits TV) : pas des entités importées.
+    let sn = normalize(&sheet.name);
+    if ["contrat", "finance", "droit"].iter().any(|w| sn.contains(w)) {
+        return None;
+    }
     let entity = Entity::ALL
         .into_iter()
         .max_by_key(|e| (score(*e, sheet), std::cmp::Reverse(*e)))?;

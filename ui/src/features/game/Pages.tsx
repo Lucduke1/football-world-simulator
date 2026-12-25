@@ -588,3 +588,62 @@ export function ZoneIcon({ k }: { k?: string }) {
   const [t, c] = k === "up" ? ["▲", "zone-up"] : k === "down" ? ["▼", "zone-down"] : ["⚔", "zone-po"];
   return <span className={"zone " + c} title={k === "up" ? "Montée" : k === "down" ? "Descente" : "Barrage"}>{t}</span>;
 }
+
+
+// ---------- Coupes d'Europe ----------
+export function Europe() {
+  const { status } = useGame();
+  const st = useLoad(() => (status?.started ? sim.euroState() : Promise.resolve(null)), [status?.date]);
+  const [cup, setCup] = useState(0);
+  if (!status?.started) return <NotStarted />;
+  const cups: any[] = st.data?.cups ?? [];
+  const c = cups[cup];
+  return (
+    <Card wide title="Coupes d'Europe">
+      <div className="form">{cups.map((x, i) => <button key={x.cup} className={"btn" + (i === cup ? " primary" : "")} onClick={() => setCup(i)}>{x.name}</button>)}</div>
+      {!c ? <p className="muted">Aucune compétition européenne cette saison.</p> : <>
+        <p>Saison {c.season} — étape : <strong>{c.stage}</strong>{c.winner ? <> — vainqueur : <strong>{c.winner}</strong></> : null}. Les clubs de Miréva sont en gras.</p>
+        <Table rows={c.table} cols={[
+          { head: "#", cell: (r: any) => r.rank },
+          { head: "Club", cell: (r: any) => r.mireva ? <strong>{r.name}</strong> : r.name },
+          { head: "Pays", cell: (r: any) => r.country },
+          { head: "J", cell: (r: any) => r.p }, { head: "G", cell: (r: any) => r.w }, { head: "N", cell: (r: any) => r.d }, { head: "P", cell: (r: any) => r.l },
+          { head: "Diff", cell: (r: any) => r.gf - r.ga }, { head: "Pts", cell: (r: any) => <strong>{r.pts}</strong> },
+        ]} />
+        <p className="muted">Phase de ligue : les 8 premiers (4 en Conférence) sont qualifiés directs ; barrages ensuite, puis tours à élimination directe aller-retour et finale. Les matchs sont dans le calendrier.</p>
+      </>}
+    </Card>
+  );
+}
+
+// ---------- Centre de formation ----------
+export function Academy({ club }: { club: string | null }) {
+  const { status } = useGame();
+  const [tick, setTick] = useState(0);
+  const [msg, setMsg] = useState("");
+  const [amount, setAmount] = useState(500000);
+  const st = useLoad(() => (status?.started && club ? sim.academyState(club) : Promise.resolve(null)), [status?.date, club, tick]);
+  if (!status?.started) return <NotStarted />;
+  if (!club) return <Card wide title="Centre de formation"><p>Choisissez un club contrôlé dans la barre du haut.</p></Card>;
+  const d = st.data;
+  if (!d) return null;
+  const act = async (f: () => Promise<string>) => { try { setMsg(await f()); } catch (e) { setMsg(String(e)); } setTick((t) => t + 1); };
+  const cols = (promo: boolean) => [
+    { head: "Joueur", cell: (p: any) => p.name }, { head: "Âge", cell: (p: any) => p.age }, { head: "Poste", cell: (p: any) => p.pos },
+    { head: "GEN", cell: (p: any) => p.gen }, { head: "POT", cell: (p: any) => p.potential },
+    { head: "M", cell: (p: any) => p.apps }, { head: "B", cell: (p: any) => p.goals }, { head: "PD", cell: (p: any) => p.assists },
+    { head: "CS", cell: (p: any) => p.clean }, { head: "Note", cell: (p: any) => p.rating ? p.rating.toFixed(1) : "–" },
+    ...(promo ? [{ head: "", cell: (p: any) => <button className="btn" onClick={() => void act(() => sim.academyPromote(p.uid))}>Promouvoir</button> }] : []),
+  ];
+  return (
+    <>
+      <Card wide title={"Centre de formation — " + d.club}>
+        <p>Qualité du centre : <strong>{d.quality}</strong> / 99. Un point coûte {d.point_cost.toLocaleString("fr-FR")} € (valeur provisoire).</p>
+        <div className="form"><input type="number" value={amount} step={100000} onChange={(e) => setAmount(Number(e.target.value))} /><button className="btn primary" onClick={() => void act(() => sim.academyInvest(club, amount))}>Investir (€)</button></div>
+        {msg && <p className="confirm">{msg}</p>}
+        <p className="muted">Les matchs de jeunes sont « artificiels » : seules les statistiques des joueurs sont conservées. À 20 ans, un joueur non promu quitte le club.</p>
+      </Card>
+      {[19, 17].map((t) => <Card key={t} wide title={"U" + t}><Table rows={d.players.filter((p: any) => p.team === t)} cols={cols(d.controlled)} /></Card>)}
+    </>
+  );
+}

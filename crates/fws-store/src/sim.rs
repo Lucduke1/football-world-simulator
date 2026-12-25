@@ -94,7 +94,7 @@ impl Store {
             .collect::<std::result::Result<_, _>>()?;
         drop(st);
         let mut clubs = clubs;
-        let mut st = self.conn.prepare("SELECT club_uid, full_name FROM staff WHERE role LIKE 'Entra%' AND club_uid IS NOT NULL")?;
+        let mut st = self.conn.prepare("SELECT club_uid, full_name FROM staff WHERE (role IN ('Principal', 'Entraîneur', 'Entraîneur principal') OR role LIKE 'Entraîneur principal%') AND club_uid IS NOT NULL")?;
         let coaches: Vec<(String, String)> = st
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<std::result::Result<_, _>>()?;

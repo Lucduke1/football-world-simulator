@@ -42,7 +42,7 @@ fn level_of(p: &Pyramid, div: &str) -> u8 {
     p.division(div).map(|d| d.level).unwrap_or(9)
 }
 
-fn gen_attrs(s: &mut Stream, pos: Pos, target: i32) -> [u8; 6] {
+pub fn gen_attrs(s: &mut Stream, pos: Pos, target: i32) -> [u8; 6] {
     let w = params::gen_weights(pos);
     let mut a = [0u8; 6];
     for i in 0..6 {
@@ -94,6 +94,7 @@ pub fn generated_player(
         provenance: Provenance::Generated,
         retired: false,
         stats: SeasonStats::default(),
+        team: 0,
         career_goals: 0,
         career_apps: 0,
         edited: false,
@@ -236,6 +237,9 @@ pub fn build(
                     transfer_ban_until: 0,
                     formation: crate::model::default_formation(),
                     licence: true,
+                    country: "MIR".into(),
+                    gen_range: None,
+                    academy: 50,
                 });
             }
         }
@@ -294,6 +298,7 @@ pub fn build(
             provenance: Provenance::Official,
             retired: false,
             stats: Default::default(),
+            team: 0,
             career_goals: 0,
             career_apps: 0,
             edited: false,

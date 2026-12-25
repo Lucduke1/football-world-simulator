@@ -34,11 +34,11 @@ fn official_world_from_the_users_file_simulates_saves_and_reopens() {
     )
     .unwrap();
     let mut w = s.start_simulation().unwrap();
-    assert_eq!(w.clubs.len(), 512);
+    assert_eq!(w.clubs.len(), 571);
     let official_clubs = w
         .clubs
         .iter()
-        .filter(|c| c.provenance == fws_sim::Provenance::Official)
+        .filter(|c| c.provenance == fws_sim::Provenance::Official && c.country == "MIR")
         .count();
     assert_eq!(official_clubs, 128);
     let controlled: Vec<_> = w
@@ -52,9 +52,10 @@ fn official_world_from_the_users_file_simulates_saves_and_reopens() {
         .players
         .iter()
         .filter(|p| p.provenance == fws_sim::Provenance::Official)
+    // 504 joueurs de Miréva fournis + 2 joueurs fournis de la base mondiale.
         .count();
     assert_eq!(
-        official_players, 504,
+        official_players, 506,
         "seuls les joueurs rattachés à un club de Miréva sont placés : {:?}",
         w.notes
     );

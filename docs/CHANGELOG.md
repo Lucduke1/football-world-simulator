@@ -70,3 +70,9 @@
 - Président : club actif au choix dans la barre du haut, « Prendre le contrôle de ce club » sur toute fiche club, bouton « Prochain match ».
 - Joueur : « Incarner ce joueur » sur la fiche, bouton « Prochain match » sur son club.
 - GEN des joueurs générés par niveau, décision utilisateur : 2e 57–72, 3e 52–67, 4e 47–62, 5e 42–57, 6e 37–52, 7e 32–47, 8e 27–42, 9e 22–37 (1re : 62–77, provisoire). Test de répartition.
+
+## 0.8.0
+- Coupes d'Europe (Ligue des Champions 24 clubs, Europa League 24, Conférence League 16 max) : phase de ligue à 8 journées (tirage en 4 pots, pas d'adversaire du même pays), barrages, huitièmes/quarts/demies aller-retour, finale sur match unique. Participants 2027 fixés par l'utilisateur ; ensuite 1er–2e / 3e–5e / 6e de King's League.
+- Base mondiale : 59 clubs étrangers et 1 298 joueurs (data/world/world.json), attributs générés quand non fournis (marqués « généré »).
+- Centres de formation (D-38 à D-42) : U19/U17, 10 joueurs par équipe, 3 à 6 arrivées par an, promotion par le président, investissement, matchs « artificiels » (statistiques seules).
+- Pages Europe et Académie ; import : nouveaux synonymes (ID joueur, entraîneurs, personnel), feuilles Contrats/Finances/Droits TV ignorées.

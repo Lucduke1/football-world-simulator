@@ -152,7 +152,7 @@ pub const PLAYER: &[Field] = &[
         "player_id",
         "Identifiant",
         true,
-        &["player_id", "id", "idjoueur", "identifiant", "code"],
+        &["player_id", "id", "idjoueur", "identifiant", "code", "idjoueur", "id_joueur"],
     ),
     f(
         "full_name",
@@ -166,7 +166,7 @@ pub const PLAYER: &[Field] = &[
             "fullname",
             "nomprenom",
             "prenomnom",
-        ],
+        "nomjoueur", "nom_joueur"],
     ),
     f(
         "birth_date",
@@ -203,7 +203,7 @@ pub const PLAYER: &[Field] = &[
             "poste2",
             "secondposition",
             "autrespostes",
-        ],
+        "postessecondaires", "postes_secondaires"],
     ),
     f(
         "strong_foot",
@@ -230,7 +230,7 @@ pub const PLAYER: &[Field] = &[
         false,
         &["vitesse", "speed", "pace", "vit"],
     ),
-    f("attr_shooting", "Tir", false, &["tir", "shooting", "sho"]),
+    f("attr_shooting", "Tir", false, &["tir", "shooting", "sho", "tirplongeon"]),
     f(
         "attr_passing",
         "Passes",
@@ -344,13 +344,13 @@ pub const STAFF: &[Field] = &[
         "staff_id",
         "Identifiant",
         true,
-        &["staff_id", "id", "identifiant", "code"],
+        &["staff_id", "id", "identifiant", "code", "identraineur", "idpersonnel", "id_entraineur", "id_personnel"],
     ),
     f(
         "full_name",
         "Nom complet",
         true,
-        &["nom_complet", "nom", "name", "fullname"],
+        &["nom_complet", "nom", "name", "fullname", "nomentraineur", "nompersonnel"],
     ),
     f("role", "Rôle", false, &["role", "fonction", "poste", "job"]),
     f(
@@ -374,7 +374,7 @@ pub const STAFF: &[Field] = &[
         "club_id",
         "Club",
         false,
-        &["club_id", "club", "idclub", "equipe"],
+        &["club_id", "club", "idclub", "equipe", "idclub", "id_club"],
     ),
     f(
         "notes",

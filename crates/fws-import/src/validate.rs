@@ -387,7 +387,7 @@ fn analyse_sheet(
                         Some(d) => {
                             r.division_id = Some(d.id.clone());
                             if d.level > 4 {
-                                ctx.push(Severity::Warning, row, Some("division"), format!("{id} : {} (niveau {}) ; les divisions 5 à 9 sont normalement générées par le jeu (D-28)", d.name, d.level));
+                                // Divisions 5 à 9 fournies par l'utilisateur : acceptées (D-28 dépassée par le fichier Osiris complet).
                             }
                             match get("group") {
                                 Some(g) => {

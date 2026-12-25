@@ -64,6 +64,8 @@ export function App() {
       case "calendrier": return <G.Calendar />;
       case "championnats": return <G.Leagues />;
       case "competitions": return <G.Competitions />;
+      case "europe": return <G.Europe />;
+      case "academie": return <G.Academy club={club} />;
       case "clubs": return <G.Clubs param={param} />;
       case "joueurs": return <G.Players param={param} />;
       case "entraineurs": return <G.Coaches />;

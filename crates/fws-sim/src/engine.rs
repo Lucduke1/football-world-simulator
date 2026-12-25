@@ -142,7 +142,7 @@ pub fn play(
                 (&sa, &sh, &*on_a, &*on_h, false)
             };
             let ratio = att.attack / (att.attack + def.defense);
-            let x = (50.0 + ratio * 40.0) as u8;
+            let _x = (50.0 + ratio * 40.0) as u8;
             let y = rng.below(100) as u8;
             if rng.next_unit() < 0.13 * ratio * 2.0 * wf {
                 let shooters: Vec<(PlayerIdx, f64)> = att_on

@@ -22,3 +22,10 @@
 ## V0.5
 - Les mondes simulés avant la 0.5 gardent les anciens salaires : recréer le monde officiel.
 - Gardiens sous-notés (GEN 50–55) : la formule GEN (D-09, provisoire) applique les 6 attributs de champ aux gardiens.
+
+## V0.8
+- Primes européennes, coût et effet de l'investissement en centre de formation : valeurs PROVISOIRES (params.rs), à valider.
+- Si le vivier de clubs étrangers est insuffisant, la Conférence League compte 8 clubs au lieu de 16 (tours directs, sans barrages).
+- Clubs étrangers : attributs et nationalités estimés (colonne « Remarques » du fichier) ; non officiel.
+- Pages Europe/Académie : compilées et typées, mais non vérifiées par capture dans l'application réelle.
+- Les feuilles Contrats, Finances, Droits TV et tactiques d'entraîneurs du fichier Osiris ne sont pas encore lues par le jeu.

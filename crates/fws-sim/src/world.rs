@@ -54,6 +54,11 @@ pub struct World {
     pub investigations: Vec<crate::mfa::Investigation>,
     #[serde(default)]
     pub euro_quotas: Vec<(String, u8)>,
+    #[serde(default)]
+    pub euro: Vec<crate::euro::EuroCup>,
+    /// Engagés de Miréva pour la saison suivante (LDC, EL, ECL), fixés en fin de saison.
+    #[serde(default)]
+    pub euro_next: Vec<Vec<ClubIdx>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -81,7 +86,15 @@ impl World {
         self.pyramid
             .division(&self.clubs[c].division)
             .map(|d| d.level)
-            .unwrap_or(9)
+            .unwrap_or(if self.clubs[c].country != "MIR" { 1 } else { 9 })
+    }
+
+    /// GEN plancher pour compléter un effectif (fourchette du club étranger ou du niveau).
+    pub fn gen_floor(&self, c: ClubIdx) -> i32 {
+        match self.clubs[c].gen_range {
+            Some((lo, _)) => lo as i32,
+            None => params::generated_level_gen(self.level(c)),
+        }
     }
     pub fn division_name(&self, id: &str) -> String {
         self.pyramid
@@ -91,12 +104,13 @@ impl World {
     }
     pub fn squad(&self, c: ClubIdx) -> Vec<PlayerIdx> {
         (0..self.players.len())
-            .filter(|&p| self.players[p].club == Some(c) && !self.players[p].retired)
+            .filter(|&p| self.players[p].club == Some(c) && !self.players[p].retired && self.players[p].team == 0)
             .collect()
     }
 
     pub fn new(seed: u64, pyramid: Pyramid, clubs: &[InitClub], players: &[InitPlayer]) -> World {
-        let b = generate::build(seed, &pyramid, clubs, players, 2027);
+        let mut b = generate::build(seed, &pyramid, clubs, players, 2027);
+        crate::world_base::add_to(&mut b.clubs, &mut b.players, 2027);
         let mut notes = vec![];
         if b.unattached_official > 0 {
             notes.push(format!("{} joueur(s) fourni(s) sans club de Miréva : non placés (aucun rattachement inventé).", b.unattached_official));
@@ -125,6 +139,8 @@ impl World {
             notes,
             investigations: vec![],
             euro_quotas: vec![],
+            euro: vec![],
+            euro_next: vec![],
         };
         // Solde de départ inscrit au journal, pour que la somme du journal égale toujours le solde (§108).
         for c in 0..w.clubs.len() {
@@ -136,6 +152,7 @@ impl World {
                 "Solde au 1er juillet 2027 (provisoire)",
             );
         }
+        w.init_academies();
         w.schedule_season();
         w.news(
             "Institutions",
@@ -159,6 +176,9 @@ impl World {
     }
 
     pub(crate) fn pay(&mut self, club: ClubIdx, amount: i64, kind: &str, label: &str) {
+        if self.clubs[club].country != "MIR" {
+            return; // clubs étrangers : hors de l'économie de Miréva
+        }
         self.clubs[club].balance += amount;
         self.outbox.ledger.push(LedgerEntry {
             day: self.day,
@@ -169,7 +189,7 @@ impl World {
         });
     }
 
-    fn add_fixture(
+    pub(crate) fn add_fixture(
         &mut self,
         day: i64,
         comp: Competition,
@@ -228,8 +248,9 @@ impl World {
                 }
             }
         }
-        self.cup_alive = (0..self.clubs.len()).collect();
+        self.cup_alive = (0..self.clubs.len()).filter(|&c| self.clubs[c].country == "MIR").collect();
         self.cup_round = 0;
+        self.euro_setup();
     }
 
     /// Tirage du tour suivant de la coupe (512 clubs : 8 tours aller-retour + finale, D-36).
@@ -425,6 +446,10 @@ impl World {
         for i in todays {
             self.play_fixture(i);
         }
+        self.euro_tick();
+        if weekday(d) == 5 && !matches!(civ.month, 6 | 7) {
+            self.youth_matchday();
+        }
         // Tirages de coupe : le soir du dernier match du tour précédent.
         let next_round = self.cup_round as usize + 1;
         if next_round <= 8
@@ -491,7 +516,14 @@ impl World {
                     .and_then(|x| x.result.as_ref().map(|r| (r.ag, r.hg)));
                 (true, first)
             }
-            Competition::Cup { round: 9, .. } => (true, None),
+            Competition::Cup { round: 9, .. } | Competition::Euro { stage: 5, .. } => (true, None),
+            Competition::Euro { stage, leg: 2, .. } if *stage > 0 => {
+                let first = f
+                    .tie_with
+                    .and_then(|t| self.fixtures.iter().find(|x| x.id == t))
+                    .and_then(|x| x.result.as_ref().map(|r| (r.ag, r.hg)));
+                (true, first)
+            }
             _ => (false, None),
         };
         let out = {
@@ -624,6 +656,8 @@ impl World {
             .events
             .retain(|e| matches!(e.kind.as_str(), "yellow" | "red"));
         self.fixtures[i].result = Some(light);
+        let played = self.fixtures[i].clone();
+        self.euro_match_prize(&played);
         // Coupe : qualification.
         if let Competition::Cup { round, leg } = self.fixtures[i].comp.clone() {
             if round == 9 || leg == 2 {
@@ -800,6 +834,13 @@ impl World {
 
     /// Fin de saison : propositions sportives, en attente de validation MFA (décision obligatoire, §14).
     fn end_season(&mut self) {
+        // Engagés européens de Miréva pour la saison suivante : King's League 1-2 LDC, 3-5 Europa League, 6 Conférence League.
+        if let Some(d) = self.pyramid.divisions.iter().find(|d| d.level == 1).map(|d| d.id.clone()) {
+            let t: Vec<ClubIdx> = self.standings(&d, "A").iter().map(|r| r.club).collect();
+            if t.len() >= 6 {
+                self.euro_next = vec![t[0..2].to_vec(), t[2..5].to_vec(), t[5..6].to_vec()];
+            }
+        }
         let (rankings, stats) = self.rankings();
         let input = SeasonInput {
             pyramid: &self.pyramid,
@@ -983,25 +1024,10 @@ impl World {
                 }
             }
         }
-        // Jeunes de l'académie : 3 par club.
         for c in 0..self.clubs.len() {
-            let lvl = self.level(c);
-            for k in 0..3 {
-                let pos = crate::model::Pos::ALL[rng.below(10) as usize];
-                let mut p = generate::generated_player(
-                    &mut rng,
-                    format!("Y{}-{}-{k}", self.season, self.clubs[c].uid),
-                    pos,
-                    params::generated_level_gen(lvl),
-                    self.season,
-                    Some(c),
-                    true,
-                );
-                p.wage = generate::wage_for(p.gen(), lvl) / 3;
-                self.players.push(p);
-            }
             self.clubs[c].points_penalty = 0;
         }
+        let (promoted, released, arrived) = self.academy_new_season();
         // Effectifs trop courts : signature de joueurs libres, sinon jeunes.
         for c in 0..self.clubs.len() {
             while self.squad(c).len() < 20 {
@@ -1019,7 +1045,7 @@ impl World {
                         self.players[p].contract_end_year = self.season + 2;
                     }
                     None => {
-                        let lvl = self.level(c);
+                        let _ = ();
                         let p = generate::generated_player(
                             &mut rng,
                             format!(
@@ -1029,7 +1055,7 @@ impl World {
                                 self.players.len()
                             ),
                             crate::model::Pos::MC,
-                            params::generated_level_gen(lvl),
+                            self.gen_floor(c),
                             self.season,
                             Some(c),
                             false,
@@ -1044,8 +1070,8 @@ impl World {
             "Institutions",
             &format!("Ouverture de la saison {}-{}", self.season, self.season + 1),
             &format!(
-                "{retired} joueur(s) ont pris leur retraite ; {} jeunes intègrent les académies.",
-                self.clubs.len() * 3
+                "{retired} joueur(s) ont pris leur retraite ; centres de formation : {arrived} arrivées, {promoted} promotions, {released} départs."
+
             ),
         );
     }
@@ -1056,6 +1082,7 @@ impl World {
         let mut rng = WorldSeed(self.seed).stream(&format!("transfers/{}", self.day));
         for c in 0..self.clubs.len() {
             if self.clubs[c].controlled
+                || self.clubs[c].country != "MIR"
                 || self.clubs[c].transfer_ban_until > self.day
                 || rng.below(100) >= 12
             {
@@ -1080,9 +1107,10 @@ impl World {
                         && pl.pos.line() == line
                         && pl.gen() >= need
                         && pl.age(WorldDay(self.day)) < 31
+                        && pl.team == 0
                         && pl
                             .club
-                            .map(|o| o != c && !self.clubs[o].controlled && self.level(o) >= lvl)
+                            .map(|o| o != c && !self.clubs[o].controlled && self.clubs[o].country == "MIR" && self.level(o) >= lvl)
                             .unwrap_or(true)
                         && pl.value(WorldDay(self.day), self.season) <= budget
                 })
@@ -1353,13 +1381,30 @@ mod tests {
     #[test]
     fn a_generated_world_plays_two_full_seasons_consistently() {
         let mut w = World::new(2027, fws_rules::official_pyramid(), &[], &[]);
-        assert_eq!(w.clubs.len(), 512);
+        assert_eq!(w.clubs.iter().filter(|c| c.country == "MIR").count(), 512);
+        assert_eq!(w.clubs.len(), 512 + 59, "base mondiale incluse");
         assert!(w.squad(0).len() >= 20);
-        let fixtures = w.fixtures.len();
+        let fixtures = w.fixtures.iter().filter(|f| matches!(f.comp, Competition::League { .. })).count();
         assert_eq!(fixtures, 4 * 380 + 27 * 240, "championnats aller-retour");
+        // Phase de ligue européenne : 24×8/2 + 24×8/2 + 16×6/2 matchs.
+        let euro = w.fixtures.iter().filter(|f| matches!(f.comp, Competition::Euro { stage: 0, .. })).count();
+        assert!(euro >= 96 + 96 + 24, "{euro} matchs de phase de ligue"); // la Conférence est réduite si le vivier étranger manque
+        // Centres de formation : 20 jeunes par club de Miréva.
+        assert_eq!(w.players.iter().filter(|p| p.team != 0).count(), 512 * 20);
         let stop = AtomicBool::new(false);
         let r = w.advance_to(w.day + 3650, &stop);
         assert!(r.stopped.starts_with("Décision obligatoire"), "{r:?}");
+        for e in &w.euro {
+            assert_eq!(e.stage, 6, "{} terminée", crate::euro::NAMES[e.cup as usize]);
+            assert!(e.winner.is_some());
+        }
+        // Chaque club joue au plus un match par jour.
+        let mut seen = std::collections::BTreeSet::new();
+        for f in &w.fixtures {
+            assert!(seen.insert((f.day, f.home)) && seen.insert((f.day, f.away)), "deux matchs le même jour");
+        }
+        // Statistiques des jeunes (matchs artificiels).
+        assert!(w.players.iter().any(|p| p.team != 0 && p.stats.apps > 20));
         assert!(
             w.fixtures
                 .iter()

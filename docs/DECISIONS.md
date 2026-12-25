@@ -48,3 +48,8 @@ Ouvertes : D-02, D-05, D-08, D-10 à D-18, D-20, D-22, D-24 à D-27, D-29, D-30,
 | 2026-12-25 | Changement de division ou de groupe d'un club existant jamais fait par un import | Décision de la MFA (§14) |
 | 2026-12-25 | L'interface envoie le contenu du fichier au noyau ; aucun accès disque donné à l'interface | §125 : permissions minimales |
 | 2026-12-25 | Pyramide inscrite dans chaque nouveau monde (règlement `pyramid/mireva` v1) | §435 : règlement daté |
+
+## V0.8 (provisoire, à valider)
+- D-43 : format européen « réel » (phase de ligue à 36 simplifiée à 24 clubs, 8 journées) adapté aux clubs fournis.
+- D-44 : primes européennes fictives de type UEFA (params::EURO_PRIZE).
+- D-45 : GEN des clubs étrangers : fournis si présents, sinon générés.

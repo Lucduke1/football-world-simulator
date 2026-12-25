@@ -4,7 +4,10 @@
 //! Valeurs PROVISOIRES (non validées par l'utilisateur, toutes regroupées dans `params.rs`) :
 //! barèmes financiers, formule du GEN, progression, retraites, probabilités du moteur de match.
 
+pub mod academy;
 pub mod engine;
+pub mod euro;
+pub mod world_base;
 pub mod mfa;
 pub mod generate;
 pub mod model;
