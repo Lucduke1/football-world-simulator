@@ -9,7 +9,7 @@ Demandes de l'utilisateur du 2026-12-25. Rien n'est commencé : il les préciser
 
 ## Ajouts
 4. Placer des joueurs sur la liste des prêts et des transferts, ce qui fait monter l'intérêt de l'IA pour eux.
-5. Ballon d'Or (top 10).
+5. Ballon d'Or mondial (top 10) : confirmé par l'utilisateur le 2026-12-25. Distinct du « Ballon d'Or de Miréva », retiré en V0.10, qui ne revient pas.
 6. Scores plus larges possibles entre deux équipes de niveaux très différents : pas toujours, mais parfois jusqu'à 12-0.
 7. Utiliser tout le temps les 5 changements autorisés par match, et faire tourner l'effectif lors des matchs moins importants pour chaque équipe.
 8. Pouvoir rembourser une plus large part de la dette certaines années.
@@ -23,7 +23,6 @@ Demandes de l'utilisateur du 2026-12-25. Rien n'est commencé : il les préciser
 - SuperCoupe de l'UEFA 2027/2028 : Valiant contre Bayern Munich.
 
 ## Points à confirmer avec l'utilisateur
-- Ballon d'Or : récompense mondiale ? Le « Ballon d'Or de Miréva » a été retiré à sa demande en V0.10 ; ne pas le rétablir sans confirmation.
 - Places européennes : la liste ci-dessus vaut-elle pour la première saison (2027/2028) seulement, ou la répartition 3 / 2 / 1 devient-elle la règle ? Le jeu qualifie aujourd'hui 2 clubs en Ligue des Champions, 3 en Europa League et 1 en Conférence League.
 
 ## À venir de sa part
