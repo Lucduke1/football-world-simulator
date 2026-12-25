@@ -5,7 +5,7 @@ Demandes de l'utilisateur du 2026-12-25. Rien n'est commencé : il les préciser
 ## Première liste
 1. Pouvoir virer un entraîneur et en recruter un nouveau.
 2. L'écart de niveau entre les clubs doit se faire plus ressentir.
-3. Les joueurs « stars » (exemple : un attaquant à 90 de GEN) peuvent marquer plus de 25 buts par saison.
+3. Les joueurs « stars » (exemple : un attaquant à 90 de GEN) peuvent marquer plus de 25 buts par saison, et jusqu'à 60 (précisé par l'utilisateur).
 
 ## Ajouts
 4. Placer des joueurs sur la liste des prêts et des transferts, ce qui fait monter l'intérêt de l'IA pour eux.
