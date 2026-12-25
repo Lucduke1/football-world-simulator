@@ -43,9 +43,10 @@ pub fn title_prize(level: u8) -> i64 {
 pub fn generated_capacity(level: u8) -> u32 {
     [0, 40000, 25000, 15000, 9000, 6000, 4000, 2500, 1500, 800][level as usize]
 }
-/// GEN moyen des effectifs générés, par niveau.
+/// Borne basse du GEN des joueurs générés par niveau (fourchette de 15 points).
+/// Niveaux 2 à 9 : décision de l'utilisateur (2e : 57–72 … 9e : 22–37). Niveau 1 : même pas de 5, provisoire.
 pub fn generated_level_gen(level: u8) -> i32 {
-    [0, 76, 70, 65, 61, 57, 53, 49, 45, 41][level as usize]
+    [0, 62, 57, 52, 47, 42, 37, 32, 27, 22][level as usize]
 }
 /// Effectif cible d'un club.
 pub const SQUAD_SIZE: usize = 25;

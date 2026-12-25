@@ -26,12 +26,12 @@ export function MatchList({ rows }: { rows: FixtureOut[] }) {
 
 // ---------- Tableau de bord ----------
 export function Dashboard() {
-  const { status, tick, go, refresh } = useGame();
+  const { status, tick, go, refresh, activeClub } = useGame();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const mine = status?.controlled?.[0]?.[0] ?? null;
+  const mine = activeClub;
   const today = status ? dayOf(status.date) : 0;
-  const next = useLoad(() => (status?.started ? sim.fixtures(today, today + 30, mine, 8) : Promise.resolve([])), [status?.date, mine, tick]);
+  const next = useLoad(() => (status?.started ? sim.fixtures(today, today + 90, mine, 8) : Promise.resolve([])), [status?.date, mine, tick]);
   const last = useLoad(() => (status?.started ? sim.fixtures(today - 30, today, mine, 50) : Promise.resolve([])), [status?.date, mine, tick]);
   const news = useLoad(() => (status?.started ? sim.news(0, 8, null) : Promise.resolve([])), [status?.date, tick]);
   const clubs = useLoad(() => (status?.started ? sim.clubs("") : Promise.resolve([])), [status?.date, tick]);
@@ -48,12 +48,12 @@ export function Dashboard() {
   const played = (last.data ?? []).filter((f) => f.score).slice(-5);
   return (
     <>
-      <ClubHero status={status} clubs={clubs.data ?? []} next={(next.data ?? []).find((f) => !f.score)} go={go} />
+      <ClubHero status={status} active={mine} clubs={clubs.data ?? []} next={(next.data ?? []).find((f) => !f.score)} go={go} />
       {status.pending.length > 0 && <Card wide title="Décision obligatoire"><p className="confirm">{status.pending[0].title}</p><p className="muted">Rôle habilité : Directeur de la MFA.</p><button className="btn primary" onClick={() => go("mfa")}>Ouvrir le centre MFA</button></Card>}
       {status.notes.length > 0 && <Card wide title="À savoir">{status.notes.map((n) => <p key={n} className="muted">{n}</p>)}</Card>}
       <Card wide title="Vos clubs"><div className="tiles">{status.controlled.map(([uid, name]) => { const c = (clubs.data ?? []).find((x) => x.uid === uid); return (
         <button key={uid} className="tile" onClick={() => go("clubs", uid)}><Crest name={name} /><div><b>{name}</b><small>{c ? `${c.division} ${c.group}` : ""}</small></div>{c && <><Gen v={c.avg_gen} /><span className={"tile-bal " + (c.balance_cents < 0 ? "error" : "ok")}>{c.balance}</span></>}</button>); })}</div></Card>
-      <Card title={`Prochains matchs — ${status.controlled[0]?.[1] ?? ""}`}><MatchList rows={(next.data ?? []).filter((f) => !f.score)} /></Card>
+      <Card title={`Prochains matchs — ${status.controlled.find(([u]) => u === mine)?.[1] ?? ""}`}><MatchList rows={(next.data ?? []).filter((f) => !f.score)} /></Card>
       <Card title="Derniers résultats"><MatchList rows={played} /></Card>
       <Card title="Actualités" actions={<button className="btn" onClick={() => go("actualites")}>Tout voir</button>}>
         {(news.data ?? []).map((n, i) => <div key={i} className="news"><span className="snap-meta">{n.date} · {n.category}</span><div><strong>{n.title}</strong></div><div className="muted">{n.body}</div></div>)}
@@ -69,6 +69,8 @@ export function Leagues() {
   const [grp, setGrp] = useState("A");
   const groups = status?.divisions.find((d) => d[0] === div)?.[2] ?? ["A"];
   const rows = useLoad(() => (status?.started ? sim.standings(div, grp) : Promise.resolve([])), [div, grp, tick, status?.date]);
+  const proj = useLoad(() => (status?.started ? sim.projection() : Promise.resolve([])), [tick, status?.date]);
+  const zone = new Map(proj.data ?? []);
   if (!status?.started) return <NotStarted />;
   return (
     <Card wide title="Classements" actions={
@@ -77,11 +79,12 @@ export function Leagues() {
         <select value={grp} onChange={(e) => setGrp(e.target.value)}>{groups.map((g) => <option key={g}>{g}</option>)}</select>
       </div>}>
       <Table rows={rows.data ?? []} onRow={(r) => go("clubs", r.club.uid)} cols={[
-        { head: "#", cell: (r) => r.pos },
+        { head: "#", cell: (r) => <span className="rank">{r.pos}{r.played > 0 && <ZoneIcon k={zone.get(r.club.uid)} />}</span> },
         { head: "Club", cell: (r) => <span className="clubcell"><Crest name={r.club.name} />{r.club.name}{r.club.controlled && <span className="tag tag-official">vous</span>}{r.club.generated && <span className="tag">généré</span>}</span> },
         { head: "J", cell: (r) => r.played }, { head: "G", cell: (r) => r.won }, { head: "N", cell: (r) => r.drawn }, { head: "P", cell: (r) => r.lost },
         { head: "BP", cell: (r) => r.gf }, { head: "BC", cell: (r) => r.ga }, { head: "Diff", cell: (r) => r.gf - r.ga }, { head: "Pts", cell: (r) => <strong>{r.points}</strong> },
       ]} />
+      <p className="snap-meta legend"><ZoneIcon k="up" /> montée <ZoneIcon k="barrage" /> barrage <ZoneIcon k="down" /> descente — projection d'après le classement actuel (validée par la MFA en fin de saison).</p>
       <p className="snap-meta">Départage provisoire (D-02 non tranchée) : points, différence de buts, buts marqués, fair-play.</p>
     </Card>
   );
@@ -217,6 +220,7 @@ export function PlayerCard({ p, role, controlled, onClub, onChange }: { p: Playe
   const [wage, setWage] = useState("");
   useEffect(() => { setAttrs(p.attrs); setPot(p.potential); setMsg(null); }, [p.uid]);
   const mineOwned = controlled.some(([u]) => u === p.club_uid);
+  const { setActivePlayer } = useGame();
   const act = async (f: () => Promise<any>, ok?: string) => { try { const r = await f(); setMsg({ ok: true, text: typeof r === "string" ? r : ok ?? "Fait." }); } catch (e) { setMsg({ ok: false, text: String(e) }); } };
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [p.uid]);
@@ -267,7 +271,8 @@ export function PlayerCard({ p, role, controlled, onClub, onChange }: { p: Playe
           <button className="btn primary" onClick={() => act(async () => { const np = await sim.eflEdit(role, p.uid, attrs, pot); onChange(np); return "Joueur modifié et journalisé."; })}>Enregistrer (EFL)</button>
         </div>
       )}
-      {role !== "president" && role !== "efl_manager" && <p className="snap-meta">Offres et prêts : rôle Président ; édition : rôle EFL Manager.</p>}
+      {role === "player" && <div className="form"><button className="btn primary" onClick={() => { setActivePlayer({ uid: p.uid, name: p.name, club_uid: p.club_uid }); setMsg({ ok: true, text: `Vous incarnez ${p.name}.` }); }}>Incarner ce joueur</button></div>}
+      {role !== "president" && role !== "efl_manager" && role !== "player" && <p className="snap-meta">Offres et prêts : rôle Président ; édition : rôle EFL Manager.</p>}
       <Msg m={msg} />
     </Card>
   );
@@ -275,7 +280,7 @@ export function PlayerCard({ p, role, controlled, onClub, onChange }: { p: Playe
 
 // ---------- Clubs ----------
 export function Clubs({ param }: { param?: string }) {
-  const { status, tick, role, go } = useGame();
+  const { status, tick, role, go, refresh, setActiveClub } = useGame();
   const [q, setQ] = useState("");
   const [uid, setUid] = useState<string | null>(param ?? null);
   useEffect(() => setUid(param ?? null), [param]);
@@ -296,6 +301,7 @@ export function Clubs({ param }: { param?: string }) {
             <dt>Solde</dt><dd className={d.club.balance_cents < 0 ? "error" : ""}>{d.club.balance}</dd>{d.points_penalty > 0 && <><dt>Sanction</dt><dd className="error">−{d.points_penalty} pts</dd></>}
             <dt>Provenance</dt><dd>{d.club.generated ? "club généré (provisoire)" : "club officiel"}{d.club.controlled ? " · club présidé par vous" : ""}</dd>
           </dl>
+          {role === "president" && <div className="form"><button className="btn" onClick={async () => { try { await sim.setControl(d.club.uid, !d.club.controlled); if (!d.club.controlled) setActiveClub(d.club.uid); await refresh(); det.reload(); } catch (e) { setMsg({ ok: false, text: String(e) }); } }}>{d.club.controlled ? "Céder le club" : "Prendre le contrôle de ce club"}</button>{d.club.controlled && <button className="btn" onClick={() => setActiveClub(d.club.uid)}>Club actif</button>}</div>}
           {d.club.controlled && role === "president" && (
             <div className="form"><label>Injection du propriétaire (€)<input value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} /></label>
               <button className="btn" disabled={!amount} onClick={async () => { try { await sim.inject(d.club.uid, Number(amount)); setMsg({ ok: true, text: "Injection enregistrée au journal." }); det.reload(); } catch (e) { setMsg({ ok: false, text: String(e) }); } }}>Injecter</button></div>
@@ -406,38 +412,97 @@ export function Mfa() {
   const { status, role, refresh, tick } = useGame();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const clubs = useLoad(() => (status?.started ? sim.clubs("") : Promise.resolve([])), [tick]);
-  const [club, setClub] = useState("");
-  const [pts, setPts] = useState("0");
-  const [fine, setFine] = useState("0");
-  const [ban, setBan] = useState("0");
-  const [reason, setReason] = useState("");
+  const moves = useLoad(() => (status?.started && status.pending.length ? sim.movements() : Promise.resolve([])), [tick, status?.pending.length]);
+  const st = useLoad(() => (status?.started ? sim.mfaState() : Promise.resolve(null)), [tick]);
+  const [swaps, setSwaps] = useState<Record<string, string>>({});
+  const [f, setF] = useState<Record<string, string>>({});
+  const v = (k: string) => f[k] ?? "";
+  const set = (k: string) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const fx = useLoad(() => (status?.started && v("pclub") ? sim.fixtures(dayOf(status.date), dayOf(status.date) + 120, v("pclub"), 12) : Promise.resolve([])), [v("pclub"), tick]);
   if (!status?.started) return <NotStarted />;
-  const act = async (f: () => Promise<any>, ok: string) => { try { await f(); setMsg({ ok: true, text: ok }); await refresh(); } catch (e) { setMsg({ ok: false, text: String(e) }); } };
+  const ok = role === "mfa";
+  const act = async (fn: () => Promise<any>, text: string) => { try { const r = await fn(); setMsg({ ok: true, text: typeof r === "string" ? r : text }); await refresh(); st.reload(); clubs.reload(); } catch (e) { setMsg({ ok: false, text: String(e) }); } };
+  const all = clubs.data ?? [];
+  const ClubSel = ({ k, filter }: { k: string; filter?: (c: ClubRow) => boolean }) => <select value={v(k)} onChange={set(k)}><option value="">— club —</option>{all.filter(filter ?? (() => true)).map((c) => <option key={c.uid} value={c.uid}>{c.name} ({c.division} {c.group})</option>)}</select>;
+  const mvDiv = v("mvdiv") || (moves.data?.[0]?.from.replace(/ [A-Z]+$/, "") ?? "");
+  const mvDivs = [...new Set((moves.data ?? []).map((m) => m.from.replace(/ [A-Z]+$/, "")))];
+  const mv = (moves.data ?? []).filter((m) => m.from.replace(/ [A-Z]+$/, "") === mvDiv);
   return (
     <>
       <Card wide title="Centre de contrôle de la MFA">
-        {role !== "mfa" && <p className="confirm">Vous consultez en tant que « {role} ». Les décisions exigent le rôle Directeur de la MFA (barre du haut).</p>}
+        {!ok && <p className="confirm">Vous consultez en tant que « {role} ». Les décisions exigent le rôle Directeur de la MFA (barre du haut).</p>}
         <Msg m={msg} />
       </Card>
-      <Card title="Décisions en attente">
-        {status.pending.length === 0 ? <p className="muted">Aucune.</p> : status.pending.map((p) => (
-          <div key={p.kind}><p><strong>{p.title}</strong></p><p className="muted">Bloque la progression du temps.</p>
-            <button className="btn primary" disabled={role !== "mfa"} onClick={() => act(() => sim.mfaValidate(role), "Montées et descentes validées ; nouvelle saison lancée.")}>Valider les montées et descentes</button></div>
-        ))}
+      <Card wide title="Montées et descentes">
+        {status.pending.length === 0 ? <p className="muted">Aucune décision en attente. Les propositions arrivent à la fin de saison.</p> : <>
+          <p className="muted">Pour chaque mouvement, gardez le club proposé ou choisissez un autre club du même groupe. Un club sans licence ne peut pas monter. La validation porte sur toutes les divisions.</p>
+          <div className="form"><label>Division de départ<select value={mvDiv} onChange={set("mvdiv")}>{mvDivs.map((d) => <option key={d}>{d}</option>)}</select></label>
+            <button className="btn primary" disabled={!ok} onClick={() => act(() => sim.mfaValidate(role, Object.entries(swaps).filter(([a, b]) => a !== b)), "Montées et descentes validées ; nouvelle saison lancée.")}>Tout valider{Object.entries(swaps).some(([a, b]) => a !== b) ? " avec mes choix" : ""}</button></div>
+          <Table rows={mv} cols={[
+            { head: "", cell: (m) => <ZoneIcon k={m.up ? "up" : "down"} /> },
+            { head: "Club retenu", cell: (m) => <select value={swaps[m.club_uid] ?? m.club_uid} disabled={!ok} onChange={(e) => setSwaps({ ...swaps, [m.club_uid]: e.target.value })}><option value={m.club_uid}>{m.club}{m.licence ? "" : " (sans licence)"}</option>{m.alternatives.map(([u, n]) => <option key={u} value={u}>{n}</option>)}</select> },
+            { head: "De", cell: (m) => m.from }, { head: "Vers", cell: (m) => m.to }, { head: "Motif", cell: (m) => m.reason },
+          ]} />
+        </>}
+      </Card>
+      <Card title="Licences">
+        <div className="form"><ClubSel k="lclub" /><label>Motif<input value={v("lreason")} onChange={set("lreason")} /></label>
+          <button className="btn" disabled={!ok || !v("lclub")} onClick={() => act(() => sim.licence(role, v("lclub"), false, v("lreason") || "Dossier non conforme"), "Licence retirée.")}>Retirer</button>
+          <button className="btn" disabled={!ok || !v("lclub")} onClick={() => act(() => sim.licence(role, v("lclub"), true, v("lreason") || "Dossier conforme"), "Licence accordée.")}>Accorder</button></div>
+        <p className="snap-meta">Sans licence : {(st.data?.no_licence ?? []).map((x) => x[1]).join(", ") || "aucun club"}.</p>
+      </Card>
+      <Card title="Reporter un match">
+        <div className="form"><ClubSel k="pclub" />
+          <select value={v("pfix")} onChange={set("pfix")}><option value="">— match —</option>{(fx.data ?? []).filter((x) => !x.score).map((x) => <option key={x.id} value={x.id}>{x.date} · {x.home} – {x.away}</option>)}</select>
+          <label>Nouvelle date<input type="date" value={v("pdate")} onChange={set("pdate")} /></label>
+          <button className="btn" disabled={!ok || !v("pfix") || !v("pdate")} onClick={() => act(() => sim.postpone(role, Number(v("pfix")), dayOf(v("pdate"))), "Match reporté.")}>Reporter</button></div>
       </Card>
       <Card title="Sanctionner un club">
-        <form className="form" onSubmit={(e) => { e.preventDefault(); act(() => sim.mfaSanction(role, club, Number(pts), Number(fine), Number(ban), reason), "Sanction appliquée et publiée."); }}>
-          <label>Club<select value={club} onChange={(e) => setClub(e.target.value)}><option value="">—</option>{(clubs.data ?? []).map((c) => <option key={c.uid} value={c.uid}>{c.name} ({c.division})</option>)}</select></label>
-          <label>Points retirés<input value={pts} onChange={(e) => setPts(e.target.value.replace(/\D/g, ""))} /></label>
-          <label>Amende (€)<input value={fine} onChange={(e) => setFine(e.target.value.replace(/\D/g, ""))} /></label>
-          <label>Interdiction de recrutement (jours)<input value={ban} onChange={(e) => setBan(e.target.value.replace(/\D/g, ""))} /></label>
-          <label>Motif<input value={reason} onChange={(e) => setReason(e.target.value)} /></label>
-          <button className="btn primary" disabled={role !== "mfa" || !club || !reason.trim()}>Appliquer</button>
-        </form>
+        <div className="form"><ClubSel k="sclub" />
+          <label>Points retirés<input value={v("spts") || "0"} onChange={set("spts")} /></label><label>Amende (€)<input value={v("sfine") || "0"} onChange={set("sfine")} /></label>
+          <label>Interdiction de recrutement (jours)<input value={v("sban") || "0"} onChange={set("sban")} /></label><label>Motif<input value={v("sreason")} onChange={set("sreason")} /></label>
+          <button className="btn primary" disabled={!ok || !v("sclub") || !v("sreason").trim()} onClick={() => act(() => sim.mfaSanction(role, v("sclub"), Number(v("spts") || 0), Number(v("sfine") || 0), Number(v("sban") || 0), v("sreason")), "Sanction appliquée et publiée.")}>Appliquer</button></div>
       </Card>
-      <Card wide title="Hors de cette version"><p className="muted">Licences, reports, rachats, fusions, créations de clubs, quotas européens et dossiers d'enquête : non développés (voir le rapport).</p></Card>
+      <Card title="Rachats">
+        <p className="muted">Faites passer un club sous le contrôle du groupe Genestet, ou cédez-le.</p>
+        <div className="form"><ClubSel k="rclub" />
+          <button className="btn" disabled={!ok || !v("rclub")} onClick={() => act(() => sim.setControl(v("rclub"), true), "Rachat enregistré.")}>Racheter</button>
+          <button className="btn" disabled={!ok || !v("rclub")} onClick={() => act(() => sim.setControl(v("rclub"), false), "Club cédé.")}>Céder</button></div>
+      </Card>
+      <Card title="Fusions">
+        <p className="muted">L'effectif et le solde du second club rejoignent le premier ; sa place est reprise par un club refondé (généré).</p>
+        <div className="form"><ClubSel k="ma" /><ClubSel k="mb" /><label>Nom du club fusionné<input value={v("mname")} onChange={set("mname")} placeholder="(inchangé)" /></label>
+          <button className="btn" disabled={!ok || !v("ma") || !v("mb")} onClick={() => { if (confirm("Fusionner ces deux clubs ? L'opération est définitive.")) void act(() => sim.merge(role, v("ma"), v("mb"), v("mname")), "Fusion faite."); }}>Fusionner</button></div>
+      </Card>
+      <Card title="Créer un club">
+        <p className="muted">La pyramide compte 512 places : le nouveau club prend la place d'un club généré.</p>
+        <div className="form"><ClubSel k="cslot" filter={(c) => c.generated} /><label>Nom<input value={v("cname")} onChange={set("cname")} /></label><label>Ville<input value={v("ccity")} onChange={set("ccity")} /></label>
+          <label>Stade<input value={v("cstad")} onChange={set("cstad")} /></label><label>Couleurs<input value={v("ccol")} onChange={set("ccol")} /></label>
+          <button className="btn" disabled={!ok || !v("cslot") || !v("cname") || !v("ccity")} onClick={() => act(() => sim.createClub(role, v("cslot"), v("cname"), v("ccity"), v("cstad"), v("ccol")), "Club créé.")}>Créer</button></div>
+      </Card>
+      <Card title="Quotas européens">
+        <p className="muted">Places européennes par division. Enregistrées dès maintenant ; elles s'appliqueront quand les compétitions européennes existeront (pays étrangers à fournir).</p>
+        <div className="form"><select value={v("qdiv")} onChange={set("qdiv")}><option value="">— division —</option>{status.divisions.map((d) => <option key={d[0]} value={d[0]}>{d[1]}</option>)}</select>
+          <label>Places<input value={v("qn")} onChange={set("qn")} inputMode="numeric" /></label>
+          <button className="btn" disabled={!ok || !v("qdiv") || v("qn") === ""} onClick={() => act(() => sim.quota(role, v("qdiv"), Number(v("qn"))), "Quota enregistré.")}>Enregistrer</button></div>
+        <p className="snap-meta">{(st.data?.quotas ?? []).map(([d, n]) => `${status.divisions.find((x) => x[0] === d)?.[1] ?? d} : ${n}`).join(" · ") || "Aucun quota défini."}</p>
+      </Card>
+      <Card wide title="Dossiers d'enquête">
+        <div className="form"><ClubSel k="iclub" /><label>Objet<input value={v("isub")} onChange={set("isub")} /></label>
+          <button className="btn" disabled={!ok || !v("iclub") || !v("isub").trim()} onClick={() => act(() => sim.investigate(role, v("iclub"), v("isub")), "Enquête ouverte.")}>Ouvrir une enquête</button></div>
+        <Table rows={st.data?.investigations ?? []} empty="Aucun dossier." cols={[
+          { head: "N°", cell: (i) => i.id }, { head: "Club", cell: (i) => i.club }, { head: "Objet", cell: (i) => i.subject }, { head: "Ouvert", cell: (i) => i.opened },
+          { head: "Statut", cell: (i) => i.closed ? <span className="muted">clos le {i.closed} — {i.outcome}</span> : <CloseCase id={i.id} role={role} ok={ok} act={act} /> },
+        ]} />
+      </Card>
     </>
   );
+}
+
+function CloseCase({ id, role, ok, act }: { id: number; role: string; ok: boolean; act: (f: () => Promise<any>, t: string) => Promise<void> }) {
+  const [o, setO] = useState(""); const [p, setP] = useState("0"); const [fi, setFi] = useState("0");
+  return <span className="inline"><input placeholder="Conclusion" value={o} onChange={(e) => setO(e.target.value)} /><input style={{ width: 60 }} title="Points retirés" value={p} onChange={(e) => setP(e.target.value.replace(/\D/g, ""))} /><input style={{ width: 90 }} title="Amende (€)" value={fi} onChange={(e) => setFi(e.target.value.replace(/\D/g, ""))} />
+    <button className="btn" disabled={!ok || !o.trim()} onClick={() => act(() => sim.closeCase(role, id, o, Number(p), Number(fi), 0), "Dossier clos.")}>Clore</button></span>;
 }
 
 // ---------- Entraîneurs ----------
@@ -495,8 +560,8 @@ export function Crest({ name, big }: { name: string; big?: boolean }) {
   const ini = name.replace(/^(AS|FC|SC|US|Union|Racing|Sporting|Entente|Académie Sportive de|Athletic)\s+/i, "").split(/[\s'’-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
   return <span className={"crest" + (big ? " big" : "")} style={{ background: `linear-gradient(150deg, hsl(${h} 70% 55%), hsl(${(h + 40) % 360} 65% 30%))` }}>{ini}</span>;
 }
-function ClubHero({ status, clubs, next, go }: { status: SimStatus; clubs: ClubRow[]; next?: FixtureOut; go: (p: string, x?: string) => void }) {
-  const [uid, name] = status.controlled[0] ?? [];
+function ClubHero({ status, active, clubs, next, go }: { status: SimStatus; active: string | null; clubs: ClubRow[]; next?: FixtureOut; go: (p: string, x?: string) => void }) {
+  const [uid, name] = status.controlled.find(([u]) => u === active) ?? status.controlled[0] ?? [];
   const c = clubs.find((x) => x.uid === uid);
   if (!uid) return null;
   return (
@@ -517,3 +582,9 @@ function ClubHero({ status, clubs, next, go }: { status: SimStatus; clubs: ClubR
 }
 
 const KIND: Record<string, string> = { billetterie: "Billetterie", droits_tv: "Droits TV", merchandising: "Produits dérivés", salaires: "Salaires", solde_initial: "Solde initial", sponsors: "Sponsors", injection: "Apports du propriétaire", primes: "Primes", transferts: "Transferts", indemnite: "Indemnités", amende: "Amendes" };
+
+export function ZoneIcon({ k }: { k?: string }) {
+  if (!k) return <span className="zone" />;
+  const [t, c] = k === "up" ? ["▲", "zone-up"] : k === "down" ? ["▼", "zone-down"] : ["⚔", "zone-po"];
+  return <span className={"zone " + c} title={k === "up" ? "Montée" : k === "down" ? "Descente" : "Barrage"}>{t}</span>;
+}

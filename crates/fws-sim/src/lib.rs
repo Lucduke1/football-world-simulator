@@ -5,6 +5,7 @@
 //! barèmes financiers, formule du GEN, progression, retraites, probabilités du moteur de match.
 
 pub mod engine;
+pub mod mfa;
 pub mod generate;
 pub mod model;
 pub mod names;

@@ -764,7 +764,7 @@ fn sim_start(state: State<AppState>) -> CmdResult<()> {
 
 /// Avance le temps hors du fil d'interface ; `days` = 0 pour aller jusqu'à la fin de la saison.
 #[tauri::command]
-async fn sim_advance(state: State<'_, AppState>, days: i64) -> CmdResult<fws_sim::AdvanceReport> {
+async fn sim_advance(state: State<'_, AppState>, days: i64, club_uid: Option<String>) -> CmdResult<fws_sim::AdvanceReport> {
     state
         .cancel
         .store(false, std::sync::atomic::Ordering::Relaxed);
@@ -776,7 +776,13 @@ async fn sim_advance(state: State<'_, AppState>, days: i64) -> CmdResult<fws_sim
         .take()
         .ok_or("la simulation de ce monde n'a pas commencé")?;
     let (w, rep) = tauri::async_runtime::spawn_blocking(move || {
-        let target = if days <= 0 { i64::MAX } else { w.day + days };
+        let next = club_uid.as_ref().and_then(|u| w.clubs.iter().position(|c| &c.uid == u)).and_then(|c| w.next_match_day(c));
+        let target = match (club_uid.is_some(), next) {
+            (true, Some(d)) => d,
+            (true, None) => w.day,
+            _ if days <= 0 => i64::MAX,
+            _ => w.day + days,
+        };
         let rep = w.advance_to(target, &cancel);
         (w, rep)
     })
@@ -1324,11 +1330,101 @@ fn owner_inject(state: State<AppState>, club_uid: String, euros: i64) -> CmdResu
 }
 
 #[tauri::command]
-fn mfa_validate(state: State<AppState>, role: String) -> CmdResult<()> {
+fn mfa_validate(state: State<AppState>, role: String, swaps: Vec<(String, String)>) -> CmdResult<()> {
+    need_mfa(&role)?;
+    mutate(&state, |w| w.validate_promotions(&swaps))
+}
+
+fn need_mfa(role: &str) -> Result<(), String> {
     if role != "mfa" {
         return Err("décision réservée au Directeur de la MFA : changez de rôle".into());
     }
-    mutate(&state, |w| w.validate_promotions(&[]))
+    Ok(())
+}
+
+#[tauri::command]
+fn mfa_movements(state: State<AppState>) -> CmdResult<Vec<fws_sim::mfa::MoveView>> {
+    with_sim(&state, |w| w.movement_views())
+}
+
+#[tauri::command]
+fn projection(state: State<AppState>) -> CmdResult<Vec<(String, String)>> {
+    with_sim(&state, |w| w.projection().into_iter().map(|(a, b)| (a, b.to_string())).collect())
+}
+
+#[tauri::command]
+fn set_control(state: State<AppState>, club_uid: String, on: bool) -> CmdResult<()> {
+    mutate(&state, |w| {
+        let c = club_idx(w, &club_uid)?;
+        if !on && w.clubs.iter().filter(|c| c.controlled).count() <= 1 {
+            return Err("gardez au moins un club".into());
+        }
+        w.set_control(c, on);
+        Ok(())
+    })
+}
+
+#[tauri::command]
+fn mfa_licence(state: State<AppState>, role: String, club_uid: String, ok: bool, reason: String) -> CmdResult<()> {
+    need_mfa(&role)?;
+    mutate(&state, |w| {
+        let c = club_idx(w, &club_uid)?;
+        w.set_licence(c, ok, &reason);
+        Ok(())
+    })
+}
+
+#[tauri::command]
+fn mfa_postpone(state: State<AppState>, role: String, fixture_id: u32, day: i64) -> CmdResult<String> {
+    need_mfa(&role)?;
+    mutate(&state, |w| w.postpone(fixture_id, day))
+}
+
+#[tauri::command]
+fn mfa_merge(state: State<AppState>, role: String, a: String, b: String, name: String) -> CmdResult<String> {
+    need_mfa(&role)?;
+    mutate(&state, |w| {
+        let (a, b) = (club_idx(w, &a)?, club_idx(w, &b)?);
+        w.merge(a, b, &name)
+    })
+}
+
+#[tauri::command]
+fn mfa_create(state: State<AppState>, role: String, slot: String, name: String, city: String, stadium: String, colors: String) -> CmdResult<String> {
+    need_mfa(&role)?;
+    mutate(&state, |w| {
+        let c = club_idx(w, &slot)?;
+        w.create_club(c, &name, &city, &stadium, &colors)
+    })
+}
+
+#[tauri::command]
+fn mfa_quota(state: State<AppState>, role: String, division: String, n: u8) -> CmdResult<()> {
+    need_mfa(&role)?;
+    mutate(&state, |w| w.set_euro_quota(&division, n))
+}
+
+#[tauri::command]
+fn mfa_investigate(state: State<AppState>, role: String, club_uid: String, subject: String) -> CmdResult<u32> {
+    need_mfa(&role)?;
+    mutate(&state, |w| {
+        let c = club_idx(w, &club_uid)?;
+        w.open_investigation(c, &subject)
+    })
+}
+
+#[tauri::command]
+fn mfa_close(state: State<AppState>, role: String, id: u32, outcome: String, points: i32, fine_euros: i64, ban_days: i64) -> CmdResult<()> {
+    need_mfa(&role)?;
+    mutate(&state, |w| w.close_investigation(id, &outcome, points, fine_euros * 100, ban_days))
+}
+
+#[tauri::command]
+fn mfa_state(state: State<AppState>) -> CmdResult<serde_json::Value> {
+    with_sim(&state, |w| {
+        let lic: Vec<_> = w.clubs.iter().filter(|c| !c.licence).map(|c| (c.uid.clone(), c.name.clone())).collect();
+        serde_json::json!({ "investigations": w.investigations, "quotas": w.euro_quotas, "no_licence": lic })
+    })
 }
 
 #[tauri::command]
@@ -1528,6 +1624,17 @@ fn main() {
             transfer_loan,
             owner_inject,
             set_formation,
+            mfa_movements,
+            projection,
+            set_control,
+            mfa_licence,
+            mfa_postpone,
+            mfa_merge,
+            mfa_create,
+            mfa_quota,
+            mfa_investigate,
+            mfa_close,
+            mfa_state,
             contract_renew,
             contract_release,
             records,

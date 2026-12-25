@@ -63,3 +63,10 @@
 - Écussons générés (initiales + couleur stable) dans les classements et la liste des clubs ; aucun logo réel.
 - Fiche joueur façon carte : note, poste, puces, statistiques en tuiles, attributs colorés.
 - Fiche club : onze probable sur le terrain selon le dispositif, tuiles « En bref », libellés financiers en français.
+
+## 0.7.0
+- Classements : icônes ▲ montée, ⚔ barrage, ▼ descente (projection d'après le classement, ou propositions en fin de saison).
+- MFA : choix précis des montées et descentes (remplacer un club par un autre du même groupe), licences (un club sans licence ne peut pas monter), reports de match, rachats, fusions (club refondé généré à la place du club absorbé), création de club à la place d'un club généré, quotas européens enregistrés (appliqués quand les compétitions européennes existeront), dossiers d'enquête avec clôture et sanction.
+- Président : club actif au choix dans la barre du haut, « Prendre le contrôle de ce club » sur toute fiche club, bouton « Prochain match ».
+- Joueur : « Incarner ce joueur » sur la fiche, bouton « Prochain match » sur son club.
+- GEN des joueurs générés par niveau, décision utilisateur : 2e 57–72, 3e 52–67, 4e 47–62, 5e 42–57, 6e 37–52, 7e 32–47, 8e 27–42, 9e 22–37 (1re : 62–77, provisoire). Test de répartition.

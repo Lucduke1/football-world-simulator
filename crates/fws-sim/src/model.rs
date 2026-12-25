@@ -107,6 +107,13 @@ pub struct Club {
     /// Dispositif choisi (clubs contrôlés) ; « 4-4-2 » par défaut.
     #[serde(default = "default_formation")]
     pub formation: String,
+    /// Licence MFA ; un club sans licence ne peut pas monter.
+    #[serde(default = "yes")]
+    pub licence: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 pub fn default_formation() -> String {

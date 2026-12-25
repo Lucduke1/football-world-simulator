@@ -22,6 +22,12 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  const load = (k: string) => { try { return JSON.parse(localStorage.getItem(k) ?? "null"); } catch { return null; } };
+  const [activeClub, setActiveClubS] = useState<string | null>(load("fws.activeClub"));
+  const [activePlayer, setActivePlayerS] = useState<{ uid: string; name: string; club_uid: string | null } | null>(load("fws.activePlayer"));
+  const keep = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* stockage indisponible */ } };
+  const setActiveClub = (u: string) => { setActiveClubS(u); keep("fws.activeClub", u); };
+  const setActivePlayer = (p: typeof activePlayer) => { setActivePlayerS(p); keep("fws.activePlayer", p); };
 
   const refresh = useCallback(async () => {
     if (!isTauri()) return;
@@ -36,9 +42,9 @@ export function App() {
   useEffect(() => { void refresh(); }, [refresh]);
 
   const go = (p: string, prm?: string) => { setPage(p); setParam(prm); setReport(null); };
-  const advance = async (days: number) => {
+  const advance = async (days: number, club: string | null = null) => {
     setBusy(true); setReport(null);
-    try { const r = await sim.advance(days); setReport(`${r.days} jour(s), ${r.matches} match(s) — ${r.stopped}.`); }
+    try { const r = await sim.advance(days, club); setReport(`${r.days} jour(s), ${r.matches} match(s) — ${r.stopped}.`); }
     catch (e) { setReport(String(e)); }
     setBusy(false);
     await refresh();
@@ -48,6 +54,9 @@ export function App() {
   const current = PAGES.find((p) => p.id === page);
   const started = !!status?.started;
   const blocked = !!status?.pending.length;
+  const controlled = status?.controlled ?? [];
+  const club = controlled.find(([u]) => u === activeClub)?.[0] ?? controlled[0]?.[0] ?? null;
+  const nextClub = role === "president" ? club : role === "player" ? activePlayer?.club_uid ?? null : null;
 
   const body = () => {
     switch (page) {
@@ -73,7 +82,7 @@ export function App() {
   };
 
   return (
-    <GameCtx.Provider value={{ status, role, tick, go, refresh }}>
+    <GameCtx.Provider value={{ status, role, tick, go, refresh, activeClub: club, setActiveClub, activePlayer, setActivePlayer }}>
       <div className="shell">
         <aside className="sidebar" aria-label="Navigation principale">
           <div className="brand"><span className="logo">FWS</span>Miréva</div>
@@ -95,8 +104,11 @@ export function App() {
             <label className="topbar-role"><span className="muted">Rôle</span>
               <select value={role} onChange={(e) => setRole(e.target.value as Role)}>{(Object.keys(fr.roles) as Role[]).map((r) => <option key={r} value={r}>{fr.roles[r]}</option>)}</select>
             </label>
+            {started && role === "president" && controlled.length > 0 && <select className="pill" value={club ?? ""} onChange={(e) => setActiveClub(e.target.value)} title="Club actif">{controlled.map(([u, n]) => <option key={u} value={u}>{n}</option>)}</select>}
+            {started && role === "player" && (activePlayer ? <span className="pill" title="Joueur incarné">{activePlayer.name}</span> : <button className="link" onClick={() => go("joueurs")}>Choisir un joueur à incarner</button>)}
             <div className="time">
               {busy ? <button className="btn" onClick={() => void sim.cancel()}>Interrompre</button> : <>
+                {nextClub && <button className="btn" disabled={!started || blocked} onClick={() => void advance(0, nextClub)}>Prochain match</button>}
                 <button className="btn" disabled={!started || blocked} onClick={() => void advance(1)}>+1 j</button>
                 <button className="btn" disabled={!started || blocked} onClick={() => void advance(7)}>+1 sem.</button>
                 <button className="btn" disabled={!started || blocked} onClick={() => void advance(30)}>+1 mois</button>

@@ -50,6 +50,10 @@ pub struct World {
     #[serde(skip)]
     pub outbox: Outbox,
     pub notes: Vec<String>,
+    #[serde(default)]
+    pub investigations: Vec<crate::mfa::Investigation>,
+    #[serde(default)]
+    pub euro_quotas: Vec<(String, u8)>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -119,6 +123,8 @@ impl World {
             loans: vec![],
             outbox: Outbox::default(),
             notes,
+            investigations: vec![],
+            euro_quotas: vec![],
         };
         // Solde de départ inscrit au journal, pour que la somme du journal égale toujours le solde (§108).
         for c in 0..w.clubs.len() {
@@ -143,7 +149,7 @@ impl World {
         w
     }
 
-    fn news(&mut self, cat: &str, title: &str, body: &str) {
+    pub(crate) fn news(&mut self, cat: &str, title: &str, body: &str) {
         self.outbox.news.push(News {
             day: self.day,
             category: cat.into(),
@@ -152,7 +158,7 @@ impl World {
         });
     }
 
-    fn pay(&mut self, club: ClubIdx, amount: i64, kind: &str, label: &str) {
+    pub(crate) fn pay(&mut self, club: ClubIdx, amount: i64, kind: &str, label: &str) {
         self.clubs[club].balance += amount;
         self.outbox.ledger.push(LedgerEntry {
             day: self.day,
@@ -679,7 +685,7 @@ impl World {
         }
     }
 
-    fn rankings(
+    pub(crate) fn rankings(
         &self,
     ) -> (
         BTreeMap<(String, String), Vec<String>>,
@@ -704,7 +710,7 @@ impl World {
         (rankings, stats)
     }
 
-    fn idx(&self, uid: &str) -> ClubIdx {
+    pub(crate) fn idx(&self, uid: &str) -> ClubIdx {
         self.clubs
             .iter()
             .position(|c| c.uid == uid)
@@ -760,7 +766,7 @@ impl World {
         );
     }
 
-    fn playoff_winners(&self, ties: &[fws_rules::season::PlayoffTie]) -> Vec<String> {
+    pub(crate) fn playoff_winners(&self, ties: &[fws_rules::season::PlayoffTie]) -> Vec<String> {
         ties.iter()
             .map(|t| {
                 let better = self.idx(&t.home_second_leg);
@@ -825,14 +831,10 @@ impl World {
     }
 
     /// Décision MFA : valide les mouvements proposés et lance la saison suivante.
-    pub fn validate_promotions(&mut self, cancelled: &[String]) -> Result<(), String> {
-        let moves = self
-            .proposed
-            .take()
-            .ok_or("aucune proposition en attente")?;
-        if !cancelled.is_empty() {
-            return Err("annuler une montée isolée déséquilibrerait les groupes ; cette option arrive avec le module MFA complet".into());
-        }
+    pub fn validate_promotions(&mut self, swaps: &[(String, String)]) -> Result<(), String> {
+        let mut moves = self.proposed.clone().ok_or("aucune proposition en attente")?;
+        crate::mfa::apply_swaps(self, &mut moves, swaps)?;
+        self.proposed = None;
         // Archive.
         let mut arch = SeasonArchive {
             season: self.season,
@@ -890,7 +892,7 @@ impl World {
                 self.clubs[c].name.clone(),
                 self.division_name(&m.from.0),
                 self.division_name(&m.to.0),
-                format!("{:?}", m.reason),
+                crate::mfa::reason_fr(&m.reason).into(),
             ));
             self.clubs[c].division = m.to.0.clone();
             self.clubs[c].group = m.to.1.clone();

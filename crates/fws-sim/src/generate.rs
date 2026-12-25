@@ -46,7 +46,7 @@ fn gen_attrs(s: &mut Stream, pos: Pos, target: i32) -> [u8; 6] {
     let w = params::gen_weights(pos);
     let mut a = [0u8; 6];
     for i in 0..6 {
-        let spread = s.below(25) as i32 - 12;
+        let spread = s.below(17) as i32 - 8;
         let bias = if w[i] >= 25 {
             6
         } else if w[i] == 0 {
@@ -73,10 +73,8 @@ pub fn generated_player(
     } else {
         18 + s.below(16) as i32
     };
-    let target = level_gen + s.below(13) as i32
-        - 6
-        - if young { 10 } else { 0 }
-        - if age > 31 { (age - 31) * 2 } else { 0 };
+    // level_gen = borne basse de la fourchette du niveau (15 points de large).
+    let target = level_gen - 3 + s.below(16) as i32 - if young { 10 } else { 0 };
     let mut p = Player {
         uid,
         name: names::person(s),
@@ -123,7 +121,7 @@ pub fn wage_for(gen: u8, level: u8) -> i64 {
 }
 
 /// Répartition du poste pour un effectif de 25 : 3 G, 8 défenseurs, 8 milieux, 6 attaquants.
-const SQUAD_POS: [Pos; 25] = [
+pub const SQUAD_POS: [Pos; 25] = [
     Pos::G,
     Pos::G,
     Pos::G,
@@ -237,6 +235,7 @@ pub fn build(
                     points_penalty: 0,
                     transfer_ban_until: 0,
                     formation: crate::model::default_formation(),
+                    licence: true,
                 });
             }
         }
