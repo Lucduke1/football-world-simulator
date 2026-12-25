@@ -18,6 +18,7 @@ Tout nouveau champ de `World`, `Club` ou `Player` porte `#[serde(default)]` ; co
 Pages communes : styles PRO dans `ui/src/theme/theme.css`, PLAYER dans `player.css` (tout sélecteur sous `[data-mode="player"]`), choix dans `mode.tsx`.
 
 ## Prochaines actions
+0. Lire `NEXT_UPDATE.md` : demandes notées pour la prochaine mise à jour, à ne pas commencer avant les précisions de l'utilisateur.
 1. Validation de la V0.11, puis de la V0.10 par l'utilisateur, en particulier les hypothèses D-46 à D-52 (DECISIONS.md).
 2. Voir KNOWN_ISSUES.md, section V0.10.
 
