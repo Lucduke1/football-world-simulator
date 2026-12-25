@@ -26,5 +26,8 @@ Engagés fournis pour la première saison (2027/2028) :
 - Conférence League (1) : Excelsior.
 - SuperCoupe de l'UEFA 2027/2028 : Valiant contre Bayern Munich.
 
-## À venir de sa part
-La base de données de la King's League. Ensuite viendra « une des dernières versions du jeu ».
+## Base de données de la King's League
+12. L'utilisateur l'enverra. Il faut la lui rendre sous forme de fichier Excel et l'intégrer de base au jeu, sélectionnable dans les options.
+
+## Déroulement
+L'utilisateur relit d'abord le récapitulatif de cette liste. S'il est d'accord, il envoie la base, et c'est ce qui lance la nouvelle version. Ne rien commencer avant.
