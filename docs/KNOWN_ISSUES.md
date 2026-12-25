@@ -7,3 +7,6 @@
 | 2026-12-25 | La coupure pendant une migration est simulée dans le processus | Seule la coupure pendant l'écriture est testée réellement | Test par processus tué pendant une migration en V0.3 |
 | 2026-12-25 | Le rôle choisi dans la barre supérieure n'est pas mémorisé | Retour à « Observateur » au redémarrage | Profils et rôle persistant en V0.22 |
 | 2026-12-25 | Le transfert de fichiers vers le PC a modifié les 3 icônes PNG | Restaurées avec `git restore` | Livraisons suivantes par bundle Git uniquement |
+| 2026-12-25 | Le dossier annonce 30 groupes, son tableau en donne 31 | Le logiciel suit le tableau (31) | Confirmation de l'utilisateur attendue (AMENDEMENTS.md) |
+| 2026-12-25 | Une cellule de fichier texte sur plusieurs lignes n'est pas prise en charge | Rare dans les exports Excel | À traiter si un fichier réel le demande |
+| 2026-12-25 | Le départage à l'intérieur d'un groupe (D-02) n'est pas défini | Le passage de saison reçoit des classements déjà établis | À trancher avant V0.11 |

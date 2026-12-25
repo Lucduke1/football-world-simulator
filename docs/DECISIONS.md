@@ -7,17 +7,23 @@ Registre complet des 34 décisions : audit de conception, section « Registre de
 | ID | Décision |
 | --- | --- |
 | D-01 | Positions 2D régénérées depuis la graine ; seuls les événements notables et les statistiques sont stockés |
-| D-07 | Niveaux 7 à 9 étanches : ni montée ni descente entre le niveau 6 et le niveau 7 |
 | D-09 | GEN calculé depuis les attributs avec pondération par poste ; une édition EFL réajuste les attributs et marque le joueur « édité » |
 | D-19 | Monnaie : euro, stocké en centimes entiers |
 | D-21 | Fortune des propriétaires illimitée mais chaque injection tracée ; indicateur d'équilibre |
 | D-23 | Corbeille de 30 jours pour l'état quitté lors d'un chargement de point de restauration |
-| D-28 | Données officielles exigées pour les divisions 1 à 4 ; divisions 5 à 9 générées et marquées |
 | D-32 | Archives : tout est conservé, sans limite de durée ni réduction de détail |
 | D-33 | Corrections historiques : MFA seule, tracées (ancienne valeur visible, raison obligatoire), recalcul des agrégats concernés |
+| D-03 | Montées et descentes : dossier de transmission, section 3 (voir AMENDEMENTS.md) |
+| D-04 | Barrages : dossier, section 4 |
+| D-06 | Départage coupe et barrages : prolongation puis tirs au but, sans buts à l'extérieur |
+| D-35 | Pyramide à 512 clubs (remplace le §12) |
+| D-36 | Coupe nationale ouverte aux 512 clubs : 8 tours aller-retour + finale, 1 021 matchs |
+| D-37 | Placement après montées et descentes : places libres, par tirage reproductible |
+| D-28 (révisée) | Données officielles exigées pour les divisions 1 à 4, soit 128 clubs |
+| D-07 | Sans objet depuis la pyramide à 512 clubs |
 | D-31 | PC de référence : Ryzen 5 7600X, 32 Go DDR5 6000, SSD NVMe ; budgets à fixer après mesures |
 
-Ouvertes : D-02 à D-06, D-08, D-10 à D-18, D-20, D-22, D-24 à D-27, D-29, D-30, D-34.
+Ouvertes : D-02, D-05, D-08, D-10 à D-18, D-20, D-22, D-24 à D-27, D-29, D-30, D-34.
 
 ## Décisions techniques locales (réversibles, documentées)
 
@@ -36,3 +42,9 @@ Ouvertes : D-02 à D-06, D-08, D-10 à D-18, D-20, D-22, D-24 à D-27, D-29, D-3
 | 2026-12-25 | Charger une sauvegarde d'une autre provenance (ex. bac à sable vers monde principal) est refusé | §98 |
 | 2026-12-25 | Priorité par défaut des événements : 100 ; les valeurs par type seront fixées avec leurs modules | §119 |
 | 2026-12-25 | Vite 8 et @vitejs/plugin-react 6 | Corrige les vulnérabilités signalées par `npm audit` (outils de développement uniquement) |
+| 2026-12-25 | Classement comparatif entre groupes : ratios comparés par produits croisés d'entiers | Aucun arrondi ; dossier, section 4 |
+| 2026-12-25 | GEN, potentiel et attributs importés conservés en texte, non interprétés | D-09 et D-10 non encore tranchées ; rien n'est inventé |
+| 2026-12-25 | Une erreur bloque tout l'import ; un avertissement ne le bloque pas | §121 : validation avant intégration |
+| 2026-12-25 | Changement de division ou de groupe d'un club existant jamais fait par un import | Décision de la MFA (§14) |
+| 2026-12-25 | L'interface envoie le contenu du fichier au noyau ; aucun accès disque donné à l'interface | §125 : permissions minimales |
+| 2026-12-25 | Pyramide inscrite dans chaque nouveau monde (règlement `pyramid/mireva` v1) | §435 : règlement daté |

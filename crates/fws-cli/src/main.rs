@@ -12,7 +12,12 @@ const USAGE: &str = "usage :
   fws rename <fichier> <nouveau nom> <rôle>   renomme le monde (journalisé)
   fws log <fichier>                           affiche le journal des actions
   fws migrate <fichier> <version>             migre le fichier (sur copie vérifiée)
-  fws check <fichier>                         vérification d'intégrité";
+  fws check <fichier>                         vérification d'intégrité
+  fws import-preview <données> [monde]        analyse un fichier de données sans rien écrire
+  fws import <monde> <données> [--overwrite]  importe (point de restauration et copie du source avant)
+  fws create-official <monde> <nom> <graine> <données>
+                                              crée le monde officiel si les divisions 1 à 4 sont complètes
+  fws pyramid                                 affiche la pyramide officielle";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -125,6 +130,133 @@ fn run(args: &[String]) -> Result<(), String> {
                 }
             }
         }
+        Some("pyramid") => {
+            let p = fws_rules::official_pyramid();
+            p.validate().map_err(|e| e.to_string())?;
+            for d in &p.divisions {
+                let groups: Vec<String> = d
+                    .groups
+                    .iter()
+                    .map(|g| format!("{}:{}", g.letter, g.size))
+                    .collect();
+                println!(
+                    "niveau {} {:<16} {:>3} clubs  groupes {}",
+                    d.level,
+                    d.name,
+                    d.club_count(),
+                    groups.join(" ")
+                );
+            }
+            println!(
+                "total : {} clubs, {} groupes",
+                p.total_clubs(),
+                p.total_groups()
+            );
+            Ok(())
+        }
+        Some("import-preview") => {
+            let known = match args.get(2) {
+                Some(w) => Store::open(w).map_err(err)?.club_ids().map_err(err)?,
+                None => Default::default(),
+            };
+            let a = analyse_path(a(1)?, &known)?;
+            print_report(&a);
+            Ok(())
+        }
+        Some("import") => {
+            let mut s = Store::open(a(1)?).map_err(err)?;
+            let a_ = analyse_path(a(2)?, &s.club_ids().map_err(err)?)?;
+            print_report(&a_);
+            let overwrite = args.iter().any(|x| x == "--overwrite");
+            let out = s
+                .import_with_safety(
+                    &a_,
+                    std::path::Path::new(a(2)?),
+                    &fws_store::ImportOptions {
+                        role: "efl_manager".into(),
+                        overwrite,
+                    },
+                )
+                .map_err(err)?;
+            println!("{}", serde_json::to_string_pretty(&out).unwrap());
+            Ok(())
+        }
+        Some("create-official") => {
+            let seed: u64 = a(3)?.parse().map_err(|_| "graine invalide")?;
+            let analysis = analyse_path(a(4)?, &Default::default())?;
+            print_report(&analysis);
+            let s = Store::create_official_world(
+                std::path::Path::new(a(1)?),
+                a(2)?,
+                seed,
+                &analysis,
+                std::path::Path::new(a(4)?),
+                &fws_rules::official_pyramid(),
+            )
+            .map_err(err)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&s.world().map_err(err)?).unwrap()
+            );
+            Ok(())
+        }
         _ => Err(USAGE.into()),
+    }
+}
+
+fn analyse_path(
+    path: &str,
+    known: &std::collections::BTreeSet<String>,
+) -> Result<fws_import::Analysis, String> {
+    let src = fws_import::read_file(std::path::Path::new(path))?;
+    let maps: Vec<_> = src.sheets.iter().map(fws_import::propose).collect();
+    Ok(fws_import::analyse(
+        &src,
+        &maps,
+        &fws_rules::official_pyramid(),
+        known,
+    ))
+}
+
+fn print_report(a: &fws_import::Analysis) {
+    let r = &a.report;
+    println!("fichier : {} (sha256 {})", r.file_name, &r.sha256[..12]);
+    for s in &r.sheets {
+        match s.entity {
+            Some(e) => println!(
+                "  feuille « {} » → {} : {} ligne(s)",
+                s.sheet,
+                e.label(),
+                s.rows
+            ),
+            None => println!("  feuille « {} » : ignorée", s.sheet),
+        }
+        if !s.ignored_columns.is_empty() {
+            println!("    colonnes ignorées : {}", s.ignored_columns.join(", "));
+        }
+    }
+    println!(
+        "{} erreur(s), {} avertissement(s)",
+        r.errors(),
+        r.warnings()
+    );
+    for i in r.issues.iter().take(40) {
+        let row = i
+            .row
+            .map(|r| format!("ligne {r}"))
+            .unwrap_or_else(|| "feuille".into());
+        println!("  [{:?}] {} {} : {}", i.severity, i.sheet, row, i.message);
+    }
+    if r.issues.len() > 40 {
+        println!("  … et {} autre(s)", r.issues.len() - 40);
+    }
+    let problems = fws_store::official_readiness_from(&a.clubs, &fws_rules::official_pyramid());
+    if problems.is_empty() {
+        println!("monde officiel : prêt");
+    } else {
+        println!("monde officiel : pas encore possible");
+        for p in problems {
+            println!("  - {p}");
+        }
     }
 }

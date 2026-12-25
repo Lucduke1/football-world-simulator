@@ -4,6 +4,7 @@ export interface PageDef { id: string; label: string; icon: string; arrives?: st
 export const PAGES: PageDef[] = [
   { id: "accueil", label: "Accueil", icon: "⌂" },
   { id: "sauvegardes", label: "Sauvegardes", icon: "⟲" },
+  { id: "import", label: "Import de données", icon: "⇪" },
   { id: "calendrier", label: "Calendrier", icon: "▦", arrives: "V0.12", scope: "Vues journée, semaine, mois et saison ; trêves, fenêtres de transferts, échéances." },
   { id: "championnats", label: "Championnats", icon: "≡", arrives: "V0.11", scope: "Les neuf divisions de Miréva, classements et groupes." },
   { id: "clubs", label: "Clubs", icon: "◈", arrives: "V0.5", scope: "Fiches des 256 clubs, stades, infrastructures, identité et chronologie." },

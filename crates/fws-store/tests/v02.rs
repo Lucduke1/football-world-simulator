@@ -189,7 +189,7 @@ fn a_v01_file_is_upgraded_on_a_verified_copy_and_keeps_its_world() {
         ).unwrap();
     }
     let s = Store::open(&p).unwrap();
-    assert_eq!(s.schema_version().unwrap(), 2);
+    assert_eq!(s.schema_version().unwrap(), LATEST_SCHEMA);
     assert_eq!(s.world().unwrap().name, "Monde de la V0.1");
     let e = s.events_between(WorldDay(0), WorldDay(0)).unwrap();
     assert_eq!(
@@ -210,7 +210,10 @@ fn going_back_from_v2_to_v1_is_refused_once_v2_data_exists() {
     s.add_ruleset_version(&rules(1, 0, None, "mfa")).unwrap();
     drop(s);
     assert!(migrate_file(&p, 1).is_err());
-    assert_eq!(Store::open_raw(&p).unwrap().schema_version().unwrap(), 2);
+    assert_eq!(
+        Store::open_raw(&p).unwrap().schema_version().unwrap(),
+        LATEST_SCHEMA
+    );
 }
 
 // ---------- Sauvegardes ----------

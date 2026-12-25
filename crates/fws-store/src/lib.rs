@@ -7,10 +7,12 @@
 //! - une copie de migration abandonnée (coupure) est écartée à l'ouverture suivante.
 
 mod contracts;
+pub mod import;
 mod migrate;
 pub mod saves;
 mod world;
 
+pub use import::{official_readiness_from, Conflict, GroupFill, ImportOptions, ImportOutcome};
 pub use migrate::{migrate_file, Migration, LATEST_SCHEMA, MIGRATIONS};
 pub use world::{EditEntry, WorldInfo};
 

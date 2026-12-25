@@ -5,8 +5,9 @@
 | Version | État | Détail |
 | --- | --- | --- |
 | V0.1 | validée par l'utilisateur le 2026-12-25 | Tests et application vérifiés sous Windows (capture 1920×1080). Non faits à la validation : installateur, lancement hors ligne, désinstallation, captures 1280×720, 2560×1440, 3840×2160 |
-| V0.2 | testée (Linux) | 43 tests automatiques passés, clippy sans avertissement, application compilée sous Linux ; à vérifier sous Windows |
-| V0.3 | non commencée | Import et validation des données ; attend la validation de la V0.2 |
+| V0.2 | validée par l'utilisateur le 2026-12-25 | Montée de schéma, bac à sable, points de restauration et corbeille vérifiés sous Windows |
+| V0.3 | testée (Linux) | 73 tests automatiques passés, clippy sans avertissement, application compilée sous Linux ; à vérifier sous Windows |
+| V0.4 | non commencée | Génération des 384 clubs des divisions 5 à 9, pays étrangers ; attend la validation de la V0.3 |
 
 ## Fonctionnalités V0.2
 
@@ -18,3 +19,16 @@
 | Sauvegardes automatiques | fonction testée ; déclenchement branché en V0.15 avec la progression du temps |
 | Coupure réelle pendant l'écriture | testé (Linux) |
 | Écran Sauvegardes | compilé, aperçu navigateur vérifié, non lancé sous Windows |
+
+## Fonctionnalités V0.3
+
+| Fonctionnalité | État |
+| --- | --- |
+| Pyramide 512 clubs et règles du dossier | testé |
+| Passage de saison (structure) sur 74 saisons | testé |
+| Lecture Excel, CSV, texte, JSON | testé (dont le modèle de l'utilisateur) |
+| Correspondance des colonnes | testé |
+| Rapport d'analyse | testé |
+| Import transactionnel, conflits, point de restauration | testé |
+| Création du monde officiel bloquée si incomplet | testé |
+| Écran Import | compilé, aperçu navigateur vérifié, non lancé sous Windows |

@@ -1,5 +1,18 @@
 # Journal des versions
 
+## 0.3.0 — 2026-12-25 (développée et testée sous Linux ; non encore livrée sous Windows)
+
+- Pyramide officielle de 512 clubs et règles du dossier (montées, descentes, barrages, classement comparatif) en données, crate `fws-rules`.
+- Passage de saison : montées, descentes, barrages, placement des arrivants par tirage entre les places libres ;
+  testé sur 74 saisons et 3 graines (effectifs constants, montées = descentes sur chaque liaison).
+- Import : Excel, CSV, texte délimité, JSON ; détection des feuilles, de la ligne d'en-têtes, du séparateur et de l'encodage ;
+  correspondance des colonnes proposée et modifiable ; rapport par ligne (erreurs, avertissements, doublons potentiels, champs vides).
+- Écriture : une transaction ; point de restauration et copie du fichier source avant chaque import ; aucune valeur écrasée sans l'option dédiée ;
+  un champ vide n'efface rien ; journal des imports et des modifications.
+- Monde officiel : création refusée tant que les 128 clubs des divisions 1 à 4 ne sont pas complets et nommés.
+- Schéma v3 : divisions, groupes (capacité garantie par la base), clubs, stades, joueurs, personnel, journal des imports.
+- Écran « Import de données » ; pyramide affichée à l'accueil ; la liste des mondes montre leur nom.
+
 ## 0.2.0 — 2026-12-25 (développée et testée sous Linux ; non encore livrée sous Windows)
 
 - Contrats d'interface figés : événements (clé d'idempotence, priorité, ordre déterministe), calendrier,

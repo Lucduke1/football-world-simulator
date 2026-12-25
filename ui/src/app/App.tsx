@@ -6,6 +6,7 @@ import { HomePage } from "../features/home/HomePage";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { ComingPage } from "../features/coming/ComingPage";
 import { SavesPage } from "../features/saves/SavesPage";
+import { ImportPage } from "../features/import/ImportPage";
 
 export function App() {
   const [page, setPage] = useState("accueil");
@@ -63,7 +64,8 @@ export function App() {
           {page === "accueil" && <HomePage info={info} role={role} onChange={refresh} />}
           {page === "parametres" && <SettingsPage info={info} />}
           {page === "sauvegardes" && <SavesPage world={world} onChange={refresh} />}
-          {!["accueil", "parametres", "sauvegardes"].includes(page) && <ComingPage page={current} />}
+          {page === "import" && <ImportPage world={world} role={role} onChange={refresh} />}
+          {!["accueil", "parametres", "sauvegardes", "import"].includes(page) && <ComingPage page={current} />}
         </main>
       </div>
     </div>

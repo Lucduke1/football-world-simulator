@@ -3,7 +3,7 @@
 Simulation et gestion d'un univers footballistique complet, à partir du 1er juillet 2027.
 Application de bureau Windows, entièrement hors ligne.
 
-**État : version 0.2 (socle technique et sauvegardes).** Aucune règle de jeu n'est encore présente : voir `docs/ROADMAP.md`.
+**État : version 0.3 (socle, sauvegardes, pyramide et import de données).** Aucune règle de jeu n'est encore présente : voir `docs/ROADMAP.md`.
 
 ## Prérequis sous Windows
 
@@ -22,8 +22,10 @@ Depuis le dossier du projet, dans PowerShell :
 ```powershell
 cd ui; npm.cmd install; cd ..   # npm.cmd : contourne le blocage des scripts PowerShell
 
-cargo test                                   # tests du noyau (43 tests en V0.2)
+cargo test                                   # tests du noyau (73 tests en V0.3)
 cargo run -p fws-cli --release -- rng-check  # banc d'essai : reproductibilité
+cargo run -p fws-cli -- pyramid               # pyramide officielle
+cargo run -p fws-cli -- import-preview data\official\Modele_Donnees_Mireva.xlsx
 
 cd crates/fws-app
 cargo tauri dev                              # application en mode développement
@@ -42,13 +44,13 @@ Ces dossiers sont hors du dossier d'installation : une mise à jour ou une dési
 
 `CLAUDE.md` (consignes de reprise) · `docs/SPECIFICATIONS.md` (cahier des charges V1.1, source unique) ·
 `docs/ARCHITECTURE.md` · `docs/DECISIONS.md` · `docs/DATABASE.md` · `docs/ROADMAP.md` · `docs/PROGRESS.md` ·
-`docs/TESTING.md` · `docs/PERFORMANCE.md` · `docs/KNOWN_ISSUES.md` · `docs/CHANGELOG.md` · `docs/HANDOVER.md`
+`docs/AMENDEMENTS.md` · `docs/DOSSIER_PYRAMIDE_MIREVA.md` · `docs/TESTING.md` · `docs/PERFORMANCE.md` · `docs/KNOWN_ISSUES.md` · `docs/CHANGELOG.md` · `docs/HANDOVER.md`
 
 ## Recevoir une nouvelle version
 
 Chaque version arrive sous forme d'un fichier `fws-vX.Y.bundle` dans le dossier du projet :
 
 ```powershell
-git pull .\fws-v0.2.bundle master
+git pull .\fws-vX.Y.bundle master
 cd ui; npm.cmd install; cd ..
 ```

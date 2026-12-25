@@ -18,7 +18,18 @@ struct AppState {
     world: Mutex<Option<Store>>,
     worlds_dir: PathBuf,
     sandboxes_dir: PathBuf,
+    staging_dir: PathBuf,
     log_path: PathBuf,
+    /// Fichier de données reçu et analysé, en attente de confirmation (V0.3).
+    staged: Mutex<Option<Staged>>,
+}
+
+struct Staged {
+    token: String,
+    path: PathBuf,
+    source: fws_import::SourceFile,
+    mappings: Vec<Option<fws_import::ColumnMapping>>,
+    analysis: fws_import::Analysis,
 }
 
 fn log(state: &AppState, level: &str, msg: &str) {
@@ -80,6 +91,9 @@ struct AppInfo {
 struct WorldFile {
     file_name: String,
     folder: Folder,
+    /// Nom du monde lu dans le fichier (sans migration) ; `None` si illisible.
+    world_name: Option<String>,
+    provenance: Option<String>,
 }
 
 #[tauri::command]
@@ -108,9 +122,12 @@ fn list_worlds(state: State<AppState>) -> CmdResult<Vec<WorldFile>> {
         for entry in std::fs::read_dir(state.folder(folder)).map_err(|e| fail(&state, e))? {
             let p = entry.map_err(|e| fail(&state, e))?.path();
             if p.is_file() && p.extension().and_then(|e| e.to_str()) == Some("fws") {
+                let info = Store::open_raw(&p).and_then(|s| s.world()).ok();
                 out.push(WorldFile {
                     file_name: p.file_name().unwrap().to_string_lossy().into(),
                     folder,
+                    world_name: info.as_ref().map(|w| w.name.clone()),
+                    provenance: info.map(|w| w.provenance),
                 });
             }
         }
@@ -352,21 +369,300 @@ fn create_sandbox(state: State<AppState>, name: String) -> CmdResult<String> {
     Ok(format!("{stem}.fws"))
 }
 
+// ---------- Import (V0.3) ----------
+
+#[derive(Serialize)]
+struct SheetPreview {
+    name: String,
+    header_row: usize,
+    headers: Vec<String>,
+    sample: Vec<(usize, Vec<String>)>,
+    rows: usize,
+    mapping: Option<fws_import::ColumnMapping>,
+}
+
+#[derive(Serialize)]
+struct FieldInfo {
+    key: &'static str,
+    label: &'static str,
+    required: bool,
+}
+
+#[derive(Serialize)]
+struct ImportPreview {
+    token: String,
+    file_name: String,
+    sheets: Vec<SheetPreview>,
+    report: fws_import::Report,
+    counts: std::collections::BTreeMap<String, usize>,
+    /// Ce qui manque pour créer le monde officiel ; vide = possible.
+    official_problems: Vec<String>,
+    fields: std::collections::BTreeMap<String, Vec<FieldInfo>>,
+}
+
+fn preview_of(st: &Staged) -> ImportPreview {
+    let mut counts = std::collections::BTreeMap::new();
+    counts.insert("club".into(), st.analysis.clubs.len());
+    counts.insert("player".into(), st.analysis.players.len());
+    counts.insert("stadium".into(), st.analysis.stadiums.len());
+    counts.insert("staff".into(), st.analysis.staff.len());
+    let fields = fws_import::Entity::ALL
+        .iter()
+        .map(|e| {
+            let k = serde_json::to_value(e)
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .to_string();
+            (
+                k,
+                e.fields()
+                    .iter()
+                    .map(|f| FieldInfo {
+                        key: f.key,
+                        label: f.label,
+                        required: f.required,
+                    })
+                    .collect(),
+            )
+        })
+        .collect();
+    ImportPreview {
+        token: st.token.clone(),
+        file_name: st.source.file_name.clone(),
+        sheets: st
+            .source
+            .sheets
+            .iter()
+            .zip(&st.mappings)
+            .map(|(s, m)| SheetPreview {
+                name: s.name.clone(),
+                header_row: s.header_row,
+                headers: s.headers.clone(),
+                sample: s.rows.iter().take(5).cloned().collect(),
+                rows: s.rows.len(),
+                mapping: m.clone(),
+            })
+            .collect(),
+        report: st.analysis.report.clone(),
+        counts,
+        official_problems: fws_store::official_readiness_from(
+            &st.analysis.clubs,
+            &fws_rules::official_pyramid(),
+        ),
+        fields,
+    }
+}
+
+fn known_clubs(state: &AppState) -> std::collections::BTreeSet<String> {
+    state
+        .world
+        .lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|s| s.club_ids().ok())
+        .unwrap_or_default()
+}
+
+/// Reçoit le contenu d'un fichier choisi dans l'interface (aucun accès disque donné à l'interface),
+/// le dépose dans le dossier d'attente et l'analyse. Rien n'est écrit dans le monde.
+#[tauri::command]
+fn import_preview(
+    state: State<AppState>,
+    file_name: String,
+    bytes: Vec<u8>,
+) -> CmdResult<ImportPreview> {
+    if bytes.len() > 20 * 1024 * 1024 {
+        return Err(fail(&state, "fichier de plus de 20 Mo refusé"));
+    }
+    let safe: String = file_name
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || ".-_ ".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let token = format!("{}", fws_core::clock::unix_now());
+    let dir = state.staging_dir.join(&token);
+    std::fs::create_dir_all(&dir).map_err(|e| fail(&state, e))?;
+    let path = dir.join(&safe);
+    std::fs::write(&path, &bytes).map_err(|e| fail(&state, e))?;
+    let mut source = fws_import::read_file(&path).map_err(|e| fail(&state, e))?;
+    source.file_name = file_name;
+    let mappings: Vec<_> = source.sheets.iter().map(fws_import::propose).collect();
+    let analysis = fws_import::analyse(
+        &source,
+        &mappings,
+        &fws_rules::official_pyramid(),
+        &known_clubs(&state),
+    );
+    log(
+        &state,
+        "INFO",
+        &format!(
+            "analyse d'import : {} ({} erreur(s), {} avertissement(s))",
+            source.file_name,
+            analysis.report.errors(),
+            analysis.report.warnings()
+        ),
+    );
+    let st = Staged {
+        token,
+        path,
+        source,
+        mappings,
+        analysis,
+    };
+    let preview = preview_of(&st);
+    *state.staged.lock().unwrap() = Some(st);
+    Ok(preview)
+}
+
+/// Relance l'analyse avec la correspondance corrigée par l'utilisateur.
+#[tauri::command]
+fn import_remap(
+    state: State<AppState>,
+    token: String,
+    mappings: Vec<Option<fws_import::ColumnMapping>>,
+) -> CmdResult<ImportPreview> {
+    let known = known_clubs(&state);
+    let mut guard = state.staged.lock().unwrap();
+    let st = guard
+        .as_mut()
+        .filter(|s| s.token == token)
+        .ok_or_else(|| "analyse expirée : rechoisissez le fichier".to_string())?;
+    if mappings.len() != st.source.sheets.len() {
+        return Err("correspondance incomplète".into());
+    }
+    for (m, s) in mappings.iter().zip(&st.source.sheets) {
+        if let Some(m) = m {
+            let valid: Vec<&str> = m.entity.fields().iter().map(|f| f.key).collect();
+            if m.columns.len() != s.headers.len()
+                || m.columns
+                    .iter()
+                    .flatten()
+                    .any(|k| !valid.contains(&k.as_str()))
+            {
+                return Err(format!(
+                    "correspondance invalide pour la feuille « {} »",
+                    s.name
+                ));
+            }
+        }
+    }
+    st.mappings = mappings;
+    st.analysis = fws_import::analyse(
+        &st.source,
+        &st.mappings,
+        &fws_rules::official_pyramid(),
+        &known,
+    );
+    Ok(preview_of(st))
+}
+
+/// Importe l'analyse confirmée dans le monde ouvert.
+#[tauri::command]
+fn import_apply(
+    state: State<AppState>,
+    token: String,
+    overwrite: bool,
+    role: String,
+) -> CmdResult<fws_store::ImportOutcome> {
+    let staged = state.staged.lock().unwrap();
+    let st = staged
+        .as_ref()
+        .filter(|s| s.token == token)
+        .ok_or_else(|| "analyse expirée : rechoisissez le fichier".to_string())?;
+    let mut guard = state.world.lock().unwrap();
+    let store = guard
+        .as_mut()
+        .ok_or_else(|| "aucun monde ouvert".to_string())?;
+    let out = store
+        .import_with_safety(
+            &st.analysis,
+            &st.path,
+            &fws_store::ImportOptions { role, overwrite },
+        )
+        .map_err(|e| fail(&state, e))?;
+    log(
+        &state,
+        "INFO",
+        &format!(
+            "import {} : {:?}, {} conflit(s)",
+            st.source.file_name,
+            out.inserted,
+            out.conflicts.len()
+        ),
+    );
+    Ok(out)
+}
+
+/// Crée le monde officiel, si et seulement si les divisions 1 à 4 sont complètes et nommées.
+#[tauri::command]
+fn create_official_world(
+    state: State<AppState>,
+    token: String,
+    name: String,
+    seed: u64,
+) -> CmdResult<WorldInfo> {
+    let stem = safe_file_stem(&name).ok_or_else(|| fail(&state, "nom de monde invalide"))?;
+    let path = state.worlds_dir.join(format!("{stem}.fws"));
+    let staged = state.staged.lock().unwrap();
+    let st = staged
+        .as_ref()
+        .filter(|s| s.token == token)
+        .ok_or_else(|| "analyse expirée : rechoisissez le fichier".to_string())?;
+    let mut guard = state.world.lock().unwrap();
+    *guard = None;
+    let store = Store::create_official_world(
+        &path,
+        &name,
+        seed,
+        &st.analysis,
+        &st.path,
+        &fws_rules::official_pyramid(),
+    )
+    .map_err(|e| fail(&state, e))?;
+    let info = store.world().map_err(|e| fail(&state, e))?;
+    log(
+        &state,
+        "INFO",
+        &format!("monde officiel créé : {} ({})", info.name, path.display()),
+    );
+    *guard = Some(store);
+    Ok(info)
+}
+
+#[tauri::command]
+fn group_fill(state: State<AppState>) -> CmdResult<Vec<fws_store::GroupFill>> {
+    let guard = state.world.lock().unwrap();
+    let store = guard
+        .as_ref()
+        .ok_or_else(|| "aucun monde ouvert".to_string())?;
+    store.group_fill().map_err(|e| fail(&state, e))
+}
+
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
             let data = app.path().app_data_dir()?;
             let worlds_dir = data.join("Mondes");
             let sandboxes_dir = data.join("Bacs a sable");
+            let staging_dir = data.join("Imports en attente");
             let log_dir = app.path().app_log_dir()?;
-            for d in [&worlds_dir, &sandboxes_dir, &log_dir] {
+            for d in [&worlds_dir, &sandboxes_dir, &staging_dir, &log_dir] {
                 std::fs::create_dir_all(d)?;
             }
             let state = AppState {
                 world: Mutex::new(None),
                 worlds_dir,
                 sandboxes_dir,
+                staging_dir,
                 log_path: log_dir.join("journal-technique.log"),
+                staged: Mutex::new(None),
             };
             log(
                 &state,
@@ -388,7 +684,12 @@ fn main() {
             create_restore_point,
             verify_snapshot,
             load_snapshot,
-            create_sandbox
+            create_sandbox,
+            import_preview,
+            import_remap,
+            import_apply,
+            create_official_world,
+            group_fill
         ])
         .run(tauri::generate_context!())
         .expect("échec du démarrage de l'application");

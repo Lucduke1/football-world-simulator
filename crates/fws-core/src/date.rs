@@ -65,6 +65,10 @@ impl CivilDate {
             None
         }
     }
+    /// Date civile d'un nombre de jours depuis le 1970-01-01.
+    pub fn from_unix_days(days: i64) -> Self {
+        civil_from_days(days)
+    }
     pub fn to_world_day(self) -> WorldDay {
         WorldDay(
             days_from_civil(self.year, self.month, self.day)

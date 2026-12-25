@@ -7,6 +7,8 @@ description = "Persistance SQLite : un seul écrivain, migrations versionnées e
 
 [dependencies]
 fws-core.workspace = true
+fws-rules.workspace = true
+fws-import.workspace = true
 rusqlite.workspace = true
 thiserror.workspace = true
 serde.workspace = true
@@ -15,3 +17,4 @@ sha2 = "0.10"
 
 [dev-dependencies]
 tempfile.workspace = true
+rust_xlsxwriter = "0.107"

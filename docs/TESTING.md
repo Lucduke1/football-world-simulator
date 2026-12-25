@@ -2,7 +2,17 @@
 
 `cargo test` exécute les tests du noyau (sans interface). L'interface se vérifie avec `npm run build` (typage strict).
 
-## Total au 2026-12-25 : 43 tests automatiques
+## Total au 2026-12-25 : 73 tests automatiques
+
+V0.3 ajoute 30 tests : pyramide conforme au dossier et liaisons équilibrées, refus d'une liaison déséquilibrée,
+noms de divisions sous toutes leurs formes, classement comparatif (ratios exacts, ordre des critères),
+passage de saison sur 74 saisons × 3 graines, barrages et meilleur deuxième, lecture CSV (séparateur,
+Windows-1252, numéros de ligne), JSON, refus de format, correspondance des colonnes (dont le modèle de l'utilisateur),
+rapport d'erreurs par ligne, dates et nombres au format français, monde officiel refusé à partir du modèle vide,
+monde officiel créé à partir d'un fichier complet, conflits jamais écrasés silencieusement, import refusé s'il y a une erreur,
+références aux clubs déjà présents, 21e club refusé par la base.
+
+## Total précédent : 43 tests automatiques
 
 V0.2 ajoute 21 tests : contrats (ordre des événements, clés, calendrier, règlements, corrections D-33),
 montée d'un fichier v1, refus de retour v2 → v1 avec données, instantané vérifiable, corruption détectée et
@@ -58,3 +68,12 @@ purge à 30 jours, isolement du bac à sable, refus de sauvegarder un monde corr
 | Ancien monde | Ouvrir le monde `Test.fws` créé en V0.1 : il passe en schéma v2 sans perte | à faire |
 
 Limite : la coupure pendant une migration reste simulée dans le processus ; la coupure pendant l'écriture est réelle.
+
+## Tests manuels de la V0.3 (sur le PC Windows)
+
+| Test | Procédure | Statut |
+| --- | --- | --- |
+| Modèle vide | Import de données → choisir `Modele_Donnees_Mireva.xlsx` : 128 clubs, 0 erreur, 128 avertissements, monde officiel non disponible | à faire |
+| Petit import | Remplir 3 noms de clubs dans une copie du modèle, ouvrir un monde de développement, importer : 128 clubs ajoutés, pyramide à jour à l'accueil | à faire |
+| Conflit | Changer un nom dans le fichier et réimporter sans cocher « Remplacer » : le nom en place est conservé et signalé | à faire |
+| Restauration | Sauvegardes → le point « Avant import … » existe et se charge | à faire |

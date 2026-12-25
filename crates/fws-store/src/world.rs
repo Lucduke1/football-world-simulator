@@ -70,6 +70,8 @@ impl Store {
             params![now_utc(), uid, name],
         )?;
         tx.commit()?;
+        // Toute partie démarre avec la pyramide officielle validée (dossier, section 2).
+        self.seed_pyramid(&fws_rules::official_pyramid())?;
         self.world()
     }
 

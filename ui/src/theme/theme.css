@@ -76,3 +76,11 @@ select, input { background: var(--surface-2); border: 1px solid var(--border); b
 .snap-actions { display: flex; gap: 8px; align-items: center; grid-row: span 2; }
 .snap-meta { color: var(--muted); font-size: 12px; }
 .confirm { color: var(--warn); font-size: 13px; }
+.row-between { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.inline { display: flex; gap: 8px; align-items: center; color: var(--muted); }
+.scroll-x { overflow-x: auto; }
+.table.compact th, .table.compact td { height: 30px; padding: 0 8px; font-size: 13px; white-space: nowrap; }
+.table.compact select { font-size: 12px; padding: 3px 4px; }
+.file-btn { display: inline-block; margin-top: 8px; }
+.check { display: flex; gap: 8px; align-items: center; margin: 8px 0; color: var(--muted); }
+.problems { margin: 6px 0 0; padding-left: 18px; color: var(--err); }

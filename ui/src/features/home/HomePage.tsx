@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, isTauri, type AppInfo, type EditEntry, type WorldFile } from "../../ipc/api";
+import { api, isTauri, type AppInfo, type EditEntry, type GroupFill, type WorldFile } from "../../ipc/api";
 import { fr, type Role } from "../../i18n/fr";
 
 interface Props { info: AppInfo | null; role: Role; onChange: () => Promise<void> }
@@ -8,6 +8,7 @@ export function HomePage({ info, role, onChange }: Props) {
   const world = info?.world ?? null;
   const [files, setFiles] = useState<WorldFile[]>([]);
   const [log, setLog] = useState<EditEntry[]>([]);
+  const [fill, setFill] = useState<GroupFill[]>([]);
   const [name, setName] = useState("");
   const [seed, setSeed] = useState(String(2027));
   const [rename, setRename] = useState("");
@@ -17,6 +18,7 @@ export function HomePage({ info, role, onChange }: Props) {
     if (!isTauri()) return;
     setFiles(await api.listWorlds());
     setLog(world ? await api.editLog() : []);
+    setFill(world ? await api.groupFill() : []);
   };
   useEffect(() => { void load().catch((e) => setMsg({ ok: false, text: String(e) })); }, [world?.uid, world?.name]);
 
@@ -32,8 +34,8 @@ export function HomePage({ info, role, onChange }: Props) {
     <div className="grid">
       <section className="card">
         <h1>Accueil</h1>
-        <p className="lead">Version 0.2 : socle technique et sauvegardes. Créez ou ouvrez un monde de développement.</p>
-        <p className="muted">Le monde officiel ne pourra être créé qu'après l'import validé de vos données (V0.3).</p>
+        <p className="lead">Version 0.3 : socle, sauvegardes et import de données. Créez ou ouvrez un monde.</p>
+        <p className="muted">Le monde officiel se crée depuis « Import de données », une fois les 128 clubs des divisions 1 à 4 complets.</p>
         {msg && <p className={msg.ok ? "ok" : "error"} role="status">{msg.text}</p>}
       </section>
 
@@ -52,7 +54,12 @@ export function HomePage({ info, role, onChange }: Props) {
           <ul className="list">
             {files.map((f) => (
               <li key={f.folder + "/" + f.file_name}>
-                <span className="mono">{f.file_name}{f.folder === "sandboxes" && <span className="tag tag-sandbox" style={{ marginLeft: 8 }}>Bac à sable</span>}</span>
+                <span>
+                  <strong>{f.world_name ?? "Monde illisible"}</strong>
+                  {f.provenance === "official" && <span className="tag tag-official" style={{ marginLeft: 8 }}>Officiel</span>}
+                  {f.folder === "sandboxes" && <span className="tag tag-sandbox" style={{ marginLeft: 8 }}>Bac à sable</span>}
+                  <span className="snap-meta mono" style={{ marginLeft: 8 }}>{f.file_name}</span>
+                </span>
                 <button className="btn" onClick={() => void run(() => api.openWorld(f.file_name, f.folder), "Monde ouvert.")}>Ouvrir</button>
               </li>
             ))}
@@ -68,13 +75,35 @@ export function HomePage({ info, role, onChange }: Props) {
             <dt>Provenance</dt><dd>{fr.provenance[world.provenance]}</dd>
             <dt>Graine racine</dt><dd className="mono">{world.root_seed}</dd>
             <dt>Monnaie</dt><dd>{world.currency}</dd>
-            <dt>Schéma</dt><dd>v{world.schema_version} · moteur {world.engine_version}</dd>
+            <dt>Schéma</dt><dd>v{world.schema_version} · créé avec la v{world.engine_version}</dd>
           </dl>
           <form className="form" onSubmit={(e) => { e.preventDefault(); void run(() => api.renameWorld(rename, role), "Monde renommé et journalisé."); setRename(""); }}>
             <label>Renommer (rôle : {fr.roles[role]})<input value={rename} onChange={(e) => setRename(e.target.value)} maxLength={120} /></label>
             <button className="btn" disabled={!rename.trim()}>Renommer</button>
             <button type="button" className="btn" onClick={() => void run(() => api.closeWorld(), "Monde fermé.")}>Fermer le monde</button>
           </form>
+        </section>
+      )}
+
+      {world && fill.length > 0 && (
+        <section className="card wide">
+          <h2>Pyramide de Miréva</h2>
+          <table className="table">
+            <thead><tr><th>Niveau</th><th>Division</th><th>Groupes</th><th>Clubs</th><th>Sans nom</th></tr></thead>
+            <tbody>
+              {[...new Set(fill.map((g) => g.division_id))].map((id) => {
+                const gs = fill.filter((g) => g.division_id === id);
+                const clubs = gs.reduce((s, g) => s + g.clubs, 0), size = gs.reduce((s, g) => s + g.size, 0), unnamed = gs.reduce((s, g) => s + g.unnamed, 0);
+                return (
+                  <tr key={id}>
+                    <td>{gs[0].level}</td><td>{gs[0].division_name}</td><td>{gs.map((g) => g.group).join(" ")}</td>
+                    <td className={clubs === size ? "ok" : "muted"}>{clubs} / {size}</td><td className={unnamed ? "error" : "muted"}>{unnamed || "—"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <p className="snap-meta">Divisions 5 à 9 : générées par le jeu en V0.4.</p>
         </section>
       )}
 

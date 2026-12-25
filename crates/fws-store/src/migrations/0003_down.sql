@@ -1,0 +1,9 @@
+DROP TABLE IF EXISTS staff;
+DROP TABLE IF EXISTS player;
+DROP TABLE IF EXISTS stadium;
+DROP TRIGGER IF EXISTS club_group_capacity_update;
+DROP TRIGGER IF EXISTS club_group_capacity_insert;
+DROP TABLE IF EXISTS club;
+DROP TABLE IF EXISTS import_batch;
+DROP TABLE IF EXISTS division_group;
+DROP TABLE IF EXISTS division;

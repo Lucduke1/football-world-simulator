@@ -31,9 +31,18 @@ Version de schéma dans `PRAGMA user_version`.
 
 Retour v2 → v1 refusé dès qu'une ligne propre à la v2 existe.
 
+## Schéma v3 (migration 0003)
+
+| Table | Rôle | Contraintes |
+| --- | --- | --- |
+| `division`, `division_group` | Pyramide inscrite dans le monde | groupes de 1 à 20 clubs |
+| `club` | Clubs | uid unique ; (division, groupe) existant ; un déclencheur refuse tout dépassement de la taille du groupe ; provenance official / generated / synthetic |
+| `stadium`, `player`, `staff` | Données importées | références aux clubs ; GEN, potentiel et attributs des joueurs en texte brut |
+| `import_batch` | Journal des imports | fichier, empreinte, copie du source, rapport, résultat |
+
 ## Sauvegardes
 
-`<dossier des mondes>/<nom>.saves/` : `auto/` (5 dernières), `restore/` (jamais purgées), `trash/` (30 jours).
+`<dossier des mondes>/<nom>.saves/` : `auto/` (5 dernières), `restore/` (jamais purgées), `trash/` (30 jours), `imports/` (copies des fichiers importés).
 Chaque instantané : `<id>.fws` (copie SQLite autonome, mode DELETE) + `<id>.json` (manifeste avec SHA-256, monde, date, schéma).
 
 Modèle cible complet (≈ 37 tables) : audit de conception, section « Modèle de données ».

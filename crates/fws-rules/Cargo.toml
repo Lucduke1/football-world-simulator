@@ -1,0 +1,10 @@
+[package]
+name = "fws-rules"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Règlements sportifs en données : pyramide de Miréva, montées, descentes, barrages, classements comparatifs."
+
+[dependencies]
+fws-rng.workspace = true
+serde.workspace = true

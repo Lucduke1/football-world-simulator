@@ -7,11 +7,12 @@ Référence complète : audit de conception, section « Architecture » (https:/
 | Couche | Crate / dossier | Rôle | État V0.1 |
 | --- | --- | --- | --- |
 | Interface | `ui/` (React, TypeScript, Vite) | Affiche et envoie des commandes ; aucune règle de jeu | Navigation, accueil, paramètres |
-| Commandes | `crates/fws-app` (Tauri 2) | Frontière de confiance, validation, permissions minimales | 12 commandes |
+| Commandes | `crates/fws-app` (Tauri 2) | Frontière de confiance, validation, permissions minimales | 17 commandes |
 | Orchestrateur | `crates/fws-sim` | Charge, exécute le moteur, écrit en transaction, reprise | V0.15 (avec la progression du temps) |
 | Moteur | `crates/fws-engine` | Simulation pure, sans I/O | V0.7 et suivantes |
 | Persistance | `crates/fws-store` | SQLite WAL, un écrivain, migrations sur copie, sauvegardes vérifiées | Fait (schéma v2) |
-| Règlements | `crates/fws-rules` | Règles versionnées avec dates d'effet | V0.11 |
+| Règlements | `crates/fws-rules` | Pyramide, montées, descentes, barrages, classement comparatif, en données | Fait (pyramide) |
+| Import | `crates/fws-import` | Lecture, correspondance, analyse ; n'écrit rien | Fait |
 | Déterminisme | `crates/fws-rng` | Flux pseudo-aléatoires nommés | Fait |
 | Socle | `crates/fws-core` | Dates de monde, monnaie, provenance, contrats d'interface | Fait |
 | Banc d'essai | `crates/fws-cli` (binaire `fws`) | Même noyau, sans interface | Fait |
