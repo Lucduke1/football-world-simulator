@@ -1,0 +1,9 @@
+[package]
+name = "fws-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Socle : identifiants, dates de monde, monnaie, provenance."
+
+[dependencies]
+serde.workspace = true

@@ -1,0 +1,44 @@
+# Football World Simulator
+
+Simulation et gestion d'un univers footballistique complet, à partir du 1er juillet 2027.
+Application de bureau Windows, entièrement hors ligne.
+
+**État : version 0.1 (socle technique).** Aucune règle de jeu n'est encore présente : voir `docs/ROADMAP.md`.
+
+## Prérequis sous Windows
+
+| Outil | Version | Installation |
+| --- | --- | --- |
+| Rust (MSVC) | 1.80 ou plus | https://rustup.rs puis `rustup default stable-msvc` |
+| Outils de compilation C++ | Visual Studio Build Tools 2022, charge « Développement Desktop en C++ » | https://visualstudio.microsoft.com/fr/visual-cpp-build-tools/ |
+| Node.js | 20 ou plus | https://nodejs.org |
+| WebView2 | déjà présent sur Windows 10 et 11 | — |
+| Tauri CLI | 2.x | `cargo install tauri-cli --version "^2" --locked` |
+
+## Commandes
+
+Depuis le dossier du projet, dans PowerShell :
+
+```powershell
+cd ui; npm install; cd ..
+
+cargo test                                   # tests du noyau (22 tests en V0.1)
+cargo run -p fws-cli --release -- rng-check  # banc d'essai : reproductibilité
+
+cd crates/fws-app
+cargo tauri dev                              # application en mode développement
+cargo tauri build                            # installateur : target/release/bundle/nsis/
+```
+
+## Où sont les données
+
+- Mondes : `%APPDATA%\fr.genestet.footballworldsimulator\Mondes\*.fws`
+- Journal technique : `%LOCALAPPDATA%\fr.genestet.footballworldsimulator\logs\journal-technique.log`
+
+Ces dossiers sont hors du dossier d'installation : une mise à jour ou une désinstallation ne les touche pas.
+
+## Documents
+
+`CLAUDE.md` (consignes de reprise) · `docs/SPECIFICATIONS.md` (cahier des charges V1.1, source unique) ·
+`docs/ARCHITECTURE.md` · `docs/DECISIONS.md` · `docs/DATABASE.md` · `docs/ROADMAP.md` · `docs/PROGRESS.md` ·
+`docs/TESTING.md` · `docs/PERFORMANCE.md` · `docs/KNOWN_ISSUES.md` · `docs/CHANGELOG.md` · `docs/HANDOVER.md`

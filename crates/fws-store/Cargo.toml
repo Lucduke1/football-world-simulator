@@ -1,0 +1,15 @@
+[package]
+name = "fws-store"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Persistance SQLite : un seul écrivain, migrations versionnées et testées sur copie."
+
+[dependencies]
+fws-core.workspace = true
+rusqlite.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

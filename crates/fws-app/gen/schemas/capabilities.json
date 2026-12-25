@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Permissions minimales (§125) : uniquement les commandes de l'application, aucun accès réseau, fichier ou shell exposé à l'interface.","local":true,"windows":["main"],"permissions":["core:default"]}}

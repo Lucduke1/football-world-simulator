@@ -1,0 +1,24 @@
+[workspace]
+resolver = "2"
+members = ["crates/fws-core", "crates/fws-rng", "crates/fws-store", "crates/fws-cli", "crates/fws-app"]
+# fws-app (Tauri) se compile sous Windows ; les autres crates se compilent et se testent partout.
+default-members = ["crates/fws-core", "crates/fws-rng", "crates/fws-store", "crates/fws-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace.dependencies]
+fws-core = { path = "crates/fws-core" }
+fws-rng = { path = "crates/fws-rng" }
+fws-store = { path = "crates/fws-store" }
+rusqlite = { version = "0.32", features = ["bundled", "backup"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+tempfile = "3"
+
+[profile.release]
+lto = true
+codegen-units = 1
