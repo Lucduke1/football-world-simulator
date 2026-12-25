@@ -16,14 +16,14 @@ Demandes de l'utilisateur du 2026-12-25. Rien n'est commencé : il les préciser
 9. Ajouter la SuperCoupe de l'UEFA.
 10. Rendre très rares les joueurs à 85 de GEN ou plus parmi les agents libres.
 
-## Données fournies : clubs de Miréva en Europe
+## Clubs de Miréva en Europe
+Règle confirmée par l'utilisateur le 2026-12-25, pour toutes les saisons : 3 clubs en Ligue des Champions, 2 en Europa League, 1 en Conférence League. Elle remplace la répartition actuelle du jeu (2 / 3 / 1).
+
+Engagés fournis pour la première saison (2027/2028) :
 - Ligue des Champions (3) : Immortal, Impérial, Valiant.
 - Europa League (2) : Paradise, Origin.
 - Conférence League (1) : Excelsior.
 - SuperCoupe de l'UEFA 2027/2028 : Valiant contre Bayern Munich.
-
-## Points à confirmer avec l'utilisateur
-- Places européennes : la liste ci-dessus vaut-elle pour la première saison (2027/2028) seulement, ou la répartition 3 / 2 / 1 devient-elle la règle ? Le jeu qualifie aujourd'hui 2 clubs en Ligue des Champions, 3 en Europa League et 1 en Conférence League.
 
 ## À venir de sa part
 La base de données de la King's League. Ensuite viendra « une des dernières versions du jeu ».
