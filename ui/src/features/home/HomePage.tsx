@@ -31,10 +31,10 @@ export function HomePage({ info, role, onChange }: Props) {
   const seedValid = Number.isSafeInteger(seedNum) && seedNum >= 0;
 
   return (
-    <div className="grid">
+    <>
       <section className="card">
-        <h1>Accueil</h1>
-        <p className="lead">Version 0.3 : socle, sauvegardes et import de données. Créez ou ouvrez un monde.</p>
+        <h1>Monde</h1>
+        <p className="lead">Version 0.4 : monde jouable. Créez ou ouvrez un monde.</p>
         <p className="muted">Le monde officiel se crée depuis « Import de données », une fois les 128 clubs des divisions 1 à 4 complets.</p>
         {msg && <p className={msg.ok ? "ok" : "error"} role="status">{msg.text}</p>}
       </section>
@@ -120,6 +120,6 @@ export function HomePage({ info, role, onChange }: Props) {
           </table>
         </section>
       )}
-    </div>
+    </>
   );
 }

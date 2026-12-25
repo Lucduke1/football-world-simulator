@@ -22,6 +22,9 @@ struct AppState {
     log_path: PathBuf,
     /// Fichier de données reçu et analysé, en attente de confirmation (V0.3).
     staged: Mutex<Option<Staged>>,
+    /// Monde simulé en mémoire, enregistré après chaque avancée du temps (V0.4).
+    sim: std::sync::Arc<Mutex<Option<fws_sim::World>>>,
+    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 struct Staged {
@@ -211,6 +214,7 @@ fn open_world(state: State<AppState>, file_name: String, folder: Folder) -> CmdR
     let path = state.world_file(folder, &file_name)?;
     let mut guard = state.world.lock().unwrap();
     *guard = None; // ferme l'éventuel monde ouvert avant d'en ouvrir un autre
+    *state.sim.lock().unwrap() = None;
     let store = open_store(&state, &path)?;
     let info = store.world().map_err(|e| fail(&state, e))?;
     log(
@@ -225,6 +229,7 @@ fn open_world(state: State<AppState>, file_name: String, folder: Folder) -> CmdR
 #[tauri::command]
 fn close_world(state: State<AppState>) -> CmdResult<()> {
     *state.world.lock().unwrap() = None;
+    *state.sim.lock().unwrap() = None;
     log(&state, "INFO", "monde fermé");
     Ok(())
 }
@@ -331,6 +336,7 @@ fn load_snapshot(state: State<AppState>, kind: SnapshotKind, id: String) -> CmdR
         .path()
         .to_path_buf();
     *guard = None;
+    *state.sim.lock().unwrap() = None;
     let saves = Saves::for_world(&path);
     let result = find(&saves, kind, &id).and_then(|m| saves.restore(&m).map(|t| (m, t)));
     let store = open_store(&state, &path)?;
@@ -645,6 +651,788 @@ fn group_fill(state: State<AppState>) -> CmdResult<Vec<fws_store::GroupFill>> {
     store.group_fill().map_err(|e| fail(&state, e))
 }
 
+// ---------- Monde simulé (V0.4) ----------
+
+fn load_sim(state: &AppState) {
+    let w = state
+        .world
+        .lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|s| s.load_world().ok().flatten());
+    *state.sim.lock().unwrap() = w;
+}
+
+fn with_sim<T>(state: &AppState, f: impl FnOnce(&fws_sim::World) -> T) -> CmdResult<T> {
+    let g = state.sim.lock().unwrap();
+    let w = g
+        .as_ref()
+        .ok_or("la simulation de ce monde n'a pas commencé")?;
+    Ok(f(w))
+}
+
+fn persist(state: &AppState, w: &mut fws_sim::World, autosave: bool) -> CmdResult<()> {
+    let mut g = state.world.lock().unwrap();
+    let store = g.as_mut().ok_or("aucun monde ouvert")?;
+    store.save_world(w).map_err(|e| fail(state, e))?;
+    if autosave {
+        Saves::for_world(store.path())
+            .autosave(store)
+            .map_err(|e| fail(state, e))?;
+    }
+    Ok(())
+}
+
+fn money(c: i64) -> String {
+    fws_core::Money(c).to_string()
+}
+
+#[derive(Serialize)]
+struct SimStatus {
+    started: bool,
+    date: String,
+    season: i32,
+    pending: Vec<fws_sim::world::PendingDecision>,
+    notes: Vec<String>,
+    controlled: Vec<(String, String)>,
+    divisions: Vec<(String, String, Vec<String>)>,
+}
+
+#[tauri::command]
+fn sim_status(state: State<AppState>) -> CmdResult<SimStatus> {
+    if state.sim.lock().unwrap().is_none() {
+        load_sim(&state);
+    }
+    let g = state.sim.lock().unwrap();
+    Ok(match g.as_ref() {
+        Some(w) => SimStatus {
+            started: true,
+            date: w.date(),
+            season: w.season,
+            pending: w.pending.clone(),
+            notes: w.notes.clone(),
+            controlled: w
+                .clubs
+                .iter()
+                .filter(|c| c.controlled)
+                .map(|c| (c.uid.clone(), c.name.clone()))
+                .collect(),
+            divisions: w
+                .pyramid
+                .divisions
+                .iter()
+                .map(|d| {
+                    (
+                        d.id.clone(),
+                        d.name.clone(),
+                        d.groups.iter().map(|g| g.letter.clone()).collect(),
+                    )
+                })
+                .collect(),
+        },
+        None => SimStatus {
+            started: false,
+            date: String::new(),
+            season: 0,
+            pending: vec![],
+            notes: vec![],
+            controlled: vec![],
+            divisions: vec![],
+        },
+    })
+}
+
+#[tauri::command]
+fn sim_start(state: State<AppState>) -> CmdResult<()> {
+    let w = {
+        let mut g = state.world.lock().unwrap();
+        let store = g.as_mut().ok_or("aucun monde ouvert")?;
+        store.start_simulation().map_err(|e| fail(&state, e))?
+    };
+    log(
+        &state,
+        "INFO",
+        &format!(
+            "simulation démarrée : {} clubs, {} joueurs",
+            w.clubs.len(),
+            w.players.len()
+        ),
+    );
+    *state.sim.lock().unwrap() = Some(w);
+    Ok(())
+}
+
+/// Avance le temps hors du fil d'interface ; `days` = 0 pour aller jusqu'à la fin de la saison.
+#[tauri::command]
+async fn sim_advance(state: State<'_, AppState>, days: i64) -> CmdResult<fws_sim::AdvanceReport> {
+    state
+        .cancel
+        .store(false, std::sync::atomic::Ordering::Relaxed);
+    let sim = state.sim.clone();
+    let cancel = state.cancel.clone();
+    let mut w = sim
+        .lock()
+        .unwrap()
+        .take()
+        .ok_or("la simulation de ce monde n'a pas commencé")?;
+    let (w, rep) = tauri::async_runtime::spawn_blocking(move || {
+        let target = if days <= 0 { i64::MAX } else { w.day + days };
+        let rep = w.advance_to(target, &cancel);
+        (w, rep)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let mut w = w;
+    let r = persist(&state, &mut w, true);
+    *sim.lock().unwrap() = Some(w);
+    r?;
+    log(
+        &state,
+        "INFO",
+        &format!(
+            "temps avancé : {} jour(s), {} match(s), {}",
+            rep.days, rep.matches, rep.stopped
+        ),
+    );
+    Ok(rep)
+}
+
+#[tauri::command]
+fn sim_cancel(state: State<AppState>) {
+    state
+        .cancel
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[derive(Serialize)]
+struct ClubRow {
+    uid: String,
+    name: String,
+    division: String,
+    division_id: String,
+    group: String,
+    city: String,
+    reputation: u8,
+    balance: String,
+    balance_cents: i64,
+    controlled: bool,
+    generated: bool,
+    squad: usize,
+    avg_gen: u8,
+}
+
+fn club_row(w: &fws_sim::World, c: usize) -> ClubRow {
+    let sq = w.squad(c);
+    let avg = if sq.is_empty() {
+        0
+    } else {
+        (sq.iter().map(|&p| w.players[p].gen() as u32).sum::<u32>() / sq.len() as u32) as u8
+    };
+    let cl = &w.clubs[c];
+    ClubRow {
+        uid: cl.uid.clone(),
+        name: cl.name.clone(),
+        division: w.division_name(&cl.division),
+        division_id: cl.division.clone(),
+        group: cl.group.clone(),
+        city: cl.city.clone(),
+        reputation: cl.reputation,
+        balance: money(cl.balance),
+        balance_cents: cl.balance,
+        controlled: cl.controlled,
+        generated: cl.provenance == fws_sim::Provenance::Generated,
+        squad: sq.len(),
+        avg_gen: avg,
+    }
+}
+
+#[derive(Serialize)]
+struct StandingOut {
+    pos: usize,
+    club: ClubRow,
+    played: u16,
+    won: u16,
+    drawn: u16,
+    lost: u16,
+    gf: u16,
+    ga: u16,
+    points: i32,
+}
+
+#[tauri::command]
+fn standings(
+    state: State<AppState>,
+    division: String,
+    group: String,
+) -> CmdResult<Vec<StandingOut>> {
+    with_sim(&state, |w| {
+        w.standings(&division, &group)
+            .into_iter()
+            .enumerate()
+            .map(|(i, r)| StandingOut {
+                pos: i + 1,
+                club: club_row(w, r.club),
+                played: r.played,
+                won: r.won,
+                drawn: r.drawn,
+                lost: r.lost,
+                gf: r.gf,
+                ga: r.ga,
+                points: r.points,
+            })
+            .collect()
+    })
+}
+
+#[derive(Serialize)]
+struct FixtureOut {
+    season: i32,
+    id: u32,
+    date: String,
+    day: i64,
+    competition: String,
+    home: String,
+    away: String,
+    home_uid: String,
+    away_uid: String,
+    score: Option<String>,
+}
+
+#[tauri::command]
+fn fixtures(
+    state: State<AppState>,
+    from_day: i64,
+    to_day: i64,
+    club_uid: Option<String>,
+    limit: usize,
+) -> CmdResult<Vec<FixtureOut>> {
+    with_sim(&state, |w| {
+        let club = club_uid.and_then(|u| w.clubs.iter().position(|c| c.uid == u));
+        let mut v: Vec<FixtureOut> = w
+            .fixtures
+            .iter()
+            .filter(|f| {
+                f.day >= from_day
+                    && f.day <= to_day
+                    && club.is_none_or(|c| f.home == c || f.away == c)
+            })
+            .map(|f| FixtureOut {
+                season: w.season,
+                id: f.id,
+                date: fws_core::WorldDay(f.day).to_civil().to_string(),
+                day: f.day,
+                competition: f.comp.label(&|d| w.division_name(d)),
+                home: w.clubs[f.home].name.clone(),
+                away: w.clubs[f.away].name.clone(),
+                home_uid: w.clubs[f.home].uid.clone(),
+                away_uid: w.clubs[f.away].uid.clone(),
+                score: f.result.as_ref().map(|r| {
+                    let mut s = format!("{}-{}", r.hg, r.ag);
+                    if r.extra_time {
+                        s.push_str(" ap");
+                    }
+                    if let Some((a, b)) = r.pens {
+                        s.push_str(&format!(" ({a}-{b} tab)"));
+                    }
+                    s
+                }),
+            })
+            .collect();
+        v.sort_by_key(|f| (f.day, f.id));
+        v.truncate(limit.max(1));
+        v
+    })
+}
+
+#[derive(Serialize)]
+struct MatchDetail {
+    fixture: FixtureOut,
+    result: serde_json::Value,
+    names: std::collections::BTreeMap<usize, String>,
+}
+
+#[tauri::command]
+fn match_detail(state: State<AppState>, season: i32, id: u32) -> CmdResult<MatchDetail> {
+    let json = {
+        let g = state.world.lock().unwrap();
+        g.as_ref()
+            .ok_or("aucun monde ouvert")?
+            .match_result_json(season, id)
+            .map_err(|e| fail(&state, e))?
+            .ok_or("match non encore joué")?
+    };
+    with_sim(&state, |w| {
+        let result: serde_json::Value = serde_json::from_str(&json).unwrap_or_default();
+        let mut names = std::collections::BTreeMap::new();
+        if let Some(evs) = result.get("events").and_then(|e| e.as_array()) {
+            for e in evs {
+                for k in ["player", "other"] {
+                    if let Some(p) = e.get(k).and_then(|x| x.as_u64()) {
+                        names.insert(
+                            p as usize,
+                            w.players
+                                .get(p as usize)
+                                .map(|p| p.name.clone())
+                                .unwrap_or_default(),
+                        );
+                    }
+                }
+            }
+        }
+        let f = w.fixtures.iter().find(|f| f.id == id);
+        let fixture = match f {
+            Some(f) => FixtureOut {
+                season,
+                id,
+                date: fws_core::WorldDay(f.day).to_civil().to_string(),
+                day: f.day,
+                competition: f.comp.label(&|d| w.division_name(d)),
+                home: w.clubs[f.home].name.clone(),
+                away: w.clubs[f.away].name.clone(),
+                home_uid: w.clubs[f.home].uid.clone(),
+                away_uid: w.clubs[f.away].uid.clone(),
+                score: None,
+            },
+            None => FixtureOut {
+                season,
+                id,
+                date: String::new(),
+                day: 0,
+                competition: "Saison archivée".into(),
+                home: String::new(),
+                away: String::new(),
+                home_uid: String::new(),
+                away_uid: String::new(),
+                score: None,
+            },
+        };
+        MatchDetail {
+            fixture,
+            result,
+            names,
+        }
+    })
+}
+
+#[derive(Serialize)]
+struct PlayerOut {
+    uid: String,
+    name: String,
+    age: i32,
+    nationality: String,
+    pos: String,
+    gen: u8,
+    potential: u8,
+    attrs: [u8; 6],
+    club: Option<String>,
+    club_uid: Option<String>,
+    value: String,
+    wage: String,
+    contract_end: i32,
+    form: i8,
+    morale: i8,
+    fatigue: u8,
+    injured: bool,
+    suspended: u8,
+    apps: u16,
+    goals: u16,
+    assists: u16,
+    rating: f32,
+    career_apps: u32,
+    career_goals: u32,
+    generated: bool,
+    edited: bool,
+    retired: bool,
+}
+
+fn player_out(w: &fws_sim::World, p: usize) -> PlayerOut {
+    let pl = &w.players[p];
+    let day = fws_core::WorldDay(w.day);
+    PlayerOut {
+        uid: pl.uid.clone(),
+        name: pl.name.clone(),
+        age: pl.age(day),
+        nationality: pl.nationality.clone(),
+        pos: pl.pos.label().into(),
+        gen: pl.gen(),
+        potential: pl.potential,
+        attrs: pl.attrs,
+        club: pl.club.map(|c| w.clubs[c].name.clone()),
+        club_uid: pl.club.map(|c| w.clubs[c].uid.clone()),
+        value: money(pl.value(day, w.season)),
+        wage: money(pl.wage),
+        contract_end: pl.contract_end_year,
+        form: pl.form,
+        morale: pl.morale,
+        fatigue: pl.fatigue,
+        injured: pl.injured_until > w.day,
+        suspended: pl.suspended,
+        apps: pl.stats.apps,
+        goals: pl.stats.goals,
+        assists: pl.stats.assists,
+        rating: if pl.stats.apps > 0 {
+            pl.stats.rating_sum as f32 / pl.stats.apps as f32 / 10.0
+        } else {
+            0.0
+        },
+        career_apps: pl.career_apps,
+        career_goals: pl.career_goals,
+        generated: pl.provenance == fws_sim::Provenance::Generated,
+        edited: pl.edited,
+        retired: pl.retired,
+    }
+}
+
+#[derive(Serialize)]
+struct Page<T> {
+    total: usize,
+    items: Vec<T>,
+}
+
+#[tauri::command]
+fn players_search(
+    state: State<AppState>,
+    query: String,
+    pos: Option<String>,
+    sort: String,
+    offset: usize,
+    limit: usize,
+    free_only: bool,
+) -> CmdResult<Page<PlayerOut>> {
+    with_sim(&state, |w| {
+        let q = fws_rules::pyramid::normalize(&query);
+        let mut idx: Vec<usize> = (0..w.players.len())
+            .filter(|&p| {
+                let pl = &w.players[p];
+                !pl.retired
+                    && (q.is_empty()
+                        || fws_rules::pyramid::normalize(&pl.name).contains(&q)
+                        || pl.club.is_some_and(|c| {
+                            fws_rules::pyramid::normalize(&w.clubs[c].name).contains(&q)
+                        }))
+                    && pos
+                        .as_deref()
+                        .is_none_or(|x| x.is_empty() || pl.pos.label() == x)
+                    && (!free_only || pl.club.is_none())
+            })
+            .collect();
+        match sort.as_str() {
+            "goals" => idx.sort_by_key(|&p| {
+                (
+                    std::cmp::Reverse(w.players[p].stats.goals),
+                    w.players[p].uid.clone(),
+                )
+            }),
+            "potential" => idx.sort_by_key(|&p| {
+                (
+                    std::cmp::Reverse(w.players[p].potential),
+                    w.players[p].uid.clone(),
+                )
+            }),
+            "age" => idx.sort_by_key(|&p| {
+                (
+                    w.players[p].age(fws_core::WorldDay(w.day)),
+                    w.players[p].uid.clone(),
+                )
+            }),
+            _ => idx.sort_by_key(|&p| {
+                (
+                    std::cmp::Reverse(w.players[p].gen()),
+                    w.players[p].uid.clone(),
+                )
+            }),
+        }
+        Page {
+            total: idx.len(),
+            items: idx
+                .into_iter()
+                .skip(offset)
+                .take(limit.clamp(1, 200))
+                .map(|p| player_out(w, p))
+                .collect(),
+        }
+    })
+}
+
+#[derive(Serialize)]
+struct ClubDetail {
+    club: ClubRow,
+    stadium: String,
+    capacity: u32,
+    colors: String,
+    coach: String,
+    coach_quality: u8,
+    points_penalty: i32,
+    squad: Vec<PlayerOut>,
+    ledger: Vec<fws_store::sim::LedgerRow>,
+    totals: Vec<(String, String)>,
+}
+
+#[tauri::command]
+fn clubs_list(state: State<AppState>, query: String) -> CmdResult<Vec<ClubRow>> {
+    with_sim(&state, |w| {
+        let q = fws_rules::pyramid::normalize(&query);
+        let mut v: Vec<usize> = (0..w.clubs.len())
+            .filter(|&c| {
+                q.is_empty()
+                    || fws_rules::pyramid::normalize(&w.clubs[c].name).contains(&q)
+                    || fws_rules::pyramid::normalize(&w.clubs[c].city).contains(&q)
+            })
+            .collect();
+        v.sort_by_key(|&c| {
+            (
+                w.level(c),
+                w.clubs[c].group.clone(),
+                w.clubs[c].name.clone(),
+            )
+        });
+        v.into_iter().map(|c| club_row(w, c)).collect()
+    })
+}
+
+#[tauri::command]
+fn club_detail(state: State<AppState>, uid: String) -> CmdResult<ClubDetail> {
+    let (ledger, totals) = {
+        let g = state.world.lock().unwrap();
+        let s = g.as_ref().ok_or("aucun monde ouvert")?;
+        (
+            s.ledger_for(&uid, 60).map_err(|e| fail(&state, e))?,
+            s.ledger_totals(&uid).map_err(|e| fail(&state, e))?,
+        )
+    };
+    with_sim(&state, |w| {
+        let c = w
+            .clubs
+            .iter()
+            .position(|c| c.uid == uid)
+            .ok_or("club inconnu")?;
+        let mut sq = w.squad(c);
+        sq.sort_by_key(|&p| {
+            (
+                w.players[p].pos.line(),
+                std::cmp::Reverse(w.players[p].gen()),
+            )
+        });
+        let cl = &w.clubs[c];
+        Ok(ClubDetail {
+            club: club_row(w, c),
+            stadium: cl.stadium.clone(),
+            capacity: cl.capacity,
+            colors: cl.colors.clone(),
+            coach: cl.coach.name.clone(),
+            coach_quality: cl.coach.quality,
+            points_penalty: cl.points_penalty,
+            squad: sq.into_iter().map(|p| player_out(w, p)).collect(),
+            ledger,
+            totals: totals.into_iter().map(|(k, v)| (k, money(v))).collect(),
+        })
+    })?
+}
+
+fn mutate<T>(
+    state: &AppState,
+    f: impl FnOnce(&mut fws_sim::World) -> Result<T, String>,
+) -> CmdResult<T> {
+    let mut g = state.sim.lock().unwrap();
+    let w = g
+        .as_mut()
+        .ok_or("la simulation de ce monde n'a pas commencé")?;
+    let out = f(w)?;
+    let mut w2 = std::mem::replace(w, w.clone());
+    drop(g);
+    persist(state, &mut w2, false)?;
+    *state.sim.lock().unwrap() = Some(w2);
+    Ok(out)
+}
+
+fn player_idx(w: &fws_sim::World, uid: &str) -> Result<usize, String> {
+    w.players
+        .iter()
+        .position(|p| p.uid == uid)
+        .ok_or_else(|| "joueur inconnu".into())
+}
+fn club_idx(w: &fws_sim::World, uid: &str) -> Result<usize, String> {
+    w.clubs
+        .iter()
+        .position(|c| c.uid == uid)
+        .ok_or_else(|| "club inconnu".into())
+}
+
+#[tauri::command]
+fn transfer_offer(
+    state: State<AppState>,
+    player_uid: String,
+    club_uid: String,
+    fee_euros: i64,
+) -> CmdResult<String> {
+    mutate(&state, |w| {
+        let p = player_idx(w, &player_uid)?;
+        let c = club_idx(w, &club_uid)?;
+        w.offer(p, c, fee_euros * 100)
+    })
+}
+
+#[tauri::command]
+fn transfer_loan(state: State<AppState>, player_uid: String, club_uid: String) -> CmdResult<()> {
+    mutate(&state, |w| {
+        let p = player_idx(w, &player_uid)?;
+        let c = club_idx(w, &club_uid)?;
+        w.loan(p, c)
+    })
+}
+
+#[tauri::command]
+fn owner_inject(state: State<AppState>, club_uid: String, euros: i64) -> CmdResult<()> {
+    mutate(&state, |w| {
+        let c = club_idx(w, &club_uid)?;
+        w.inject(c, euros * 100)
+    })
+}
+
+#[tauri::command]
+fn mfa_validate(state: State<AppState>, role: String) -> CmdResult<()> {
+    if role != "mfa" {
+        return Err("décision réservée au Directeur de la MFA : changez de rôle".into());
+    }
+    mutate(&state, |w| w.validate_promotions(&[]))
+}
+
+#[tauri::command]
+fn mfa_sanction(
+    state: State<AppState>,
+    role: String,
+    club_uid: String,
+    points: i32,
+    fine_euros: i64,
+    ban_days: i64,
+    reason: String,
+) -> CmdResult<()> {
+    if role != "mfa" {
+        return Err("décision réservée au Directeur de la MFA".into());
+    }
+    if reason.trim().is_empty() {
+        return Err("motif obligatoire".into());
+    }
+    mutate(&state, |w| {
+        let c = club_idx(w, &club_uid)?;
+        w.sanction(c, points, fine_euros * 100, ban_days, &reason);
+        Ok(())
+    })
+}
+
+/// Éditeur EFL : attributs et potentiel ; le joueur est marqué « édité » et la modification journalisée.
+#[tauri::command]
+fn efl_edit_player(
+    state: State<AppState>,
+    role: String,
+    uid: String,
+    attrs: [u8; 6],
+    potential: u8,
+) -> CmdResult<PlayerOut> {
+    if role != "efl_manager" {
+        return Err("édition réservée à l'EFL Manager".into());
+    }
+    let (before, after, out) = mutate(&state, |w| {
+        let p = player_idx(w, &uid)?;
+        let before = format!("{:?} pot {}", w.players[p].attrs, w.players[p].potential);
+        w.players[p].attrs = attrs.map(|a| a.clamp(1, 99));
+        w.players[p].potential = potential.clamp(1, 99).max(w.players[p].gen());
+        w.players[p].edited = true;
+        Ok((
+            before,
+            format!("{:?} pot {}", w.players[p].attrs, w.players[p].potential),
+            player_out(w, p),
+        ))
+    })?;
+    if let Some(s) = state.world.lock().unwrap().as_ref() {
+        s.log_edit(
+            "efl_manager",
+            "player",
+            &uid,
+            "attributs",
+            Some(&before),
+            Some(&after),
+        )
+        .map_err(|e| fail(&state, e))?;
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+fn news_list(
+    state: State<AppState>,
+    offset: i64,
+    limit: i64,
+    category: Option<String>,
+) -> CmdResult<Vec<fws_store::sim::NewsRow>> {
+    let g = state.world.lock().unwrap();
+    g.as_ref()
+        .ok_or("aucun monde ouvert")?
+        .news_page(offset, limit, category.as_deref().filter(|c| !c.is_empty()))
+        .map_err(|e| fail(&state, e))
+}
+
+#[tauri::command]
+fn transfers_list(
+    state: State<AppState>,
+    limit: i64,
+) -> CmdResult<Vec<(fws_store::sim::TransferRow, String, String, String)>> {
+    let rows = {
+        let g = state.world.lock().unwrap();
+        g.as_ref()
+            .ok_or("aucun monde ouvert")?
+            .transfers_page(limit)
+            .map_err(|e| fail(&state, e))?
+    };
+    with_sim(&state, |w| {
+        let name = |u: &Option<String>| {
+            u.as_ref()
+                .and_then(|u| w.clubs.iter().find(|c| &c.uid == u))
+                .map(|c| c.name.clone())
+                .unwrap_or_else(|| "libre".into())
+        };
+        rows.into_iter()
+            .map(|r| {
+                let (f, t) = (name(&r.from_uid), name(&Some(r.to_uid.clone())));
+                let fee = money(r.fee);
+                (r, f, t, fee)
+            })
+            .collect()
+    })
+}
+
+#[tauri::command]
+fn archives_list(state: State<AppState>) -> CmdResult<Vec<serde_json::Value>> {
+    let g = state.world.lock().unwrap();
+    let v = g
+        .as_ref()
+        .ok_or("aucun monde ouvert")?
+        .archives()
+        .map_err(|e| fail(&state, e))?;
+    Ok(v.into_iter()
+        .filter_map(|j| serde_json::from_str(&j).ok())
+        .collect())
+}
+
+#[tauri::command]
+fn export_json(state: State<AppState>, what: String) -> CmdResult<String> {
+    with_sim(&state, |w| match what.as_str() {
+        "players" => serde_json::to_string_pretty(
+            &(0..w.players.len())
+                .filter(|&p| !w.players[p].retired)
+                .map(|p| player_out(w, p))
+                .collect::<Vec<_>>(),
+        )
+        .unwrap(),
+        _ => serde_json::to_string_pretty(
+            &(0..w.clubs.len())
+                .map(|c| club_row(w, c))
+                .collect::<Vec<_>>(),
+        )
+        .unwrap(),
+    })
+}
+
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
@@ -663,6 +1451,8 @@ fn main() {
                 staging_dir,
                 log_path: log_dir.join("journal-technique.log"),
                 staged: Mutex::new(None),
+                sim: Default::default(),
+                cancel: Default::default(),
             };
             log(
                 &state,
@@ -689,7 +1479,27 @@ fn main() {
             import_remap,
             import_apply,
             create_official_world,
-            group_fill
+            group_fill,
+            sim_status,
+            sim_start,
+            sim_advance,
+            sim_cancel,
+            standings,
+            fixtures,
+            match_detail,
+            players_search,
+            clubs_list,
+            club_detail,
+            transfer_offer,
+            transfer_loan,
+            owner_inject,
+            mfa_validate,
+            mfa_sanction,
+            efl_edit_player,
+            news_list,
+            transfers_list,
+            archives_list,
+            export_json
         ])
         .run(tauri::generate_context!())
         .expect("échec du démarrage de l'application");

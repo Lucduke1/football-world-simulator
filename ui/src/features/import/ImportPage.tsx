@@ -51,7 +51,7 @@ export function ImportPage({ world, role, onChange }: Props) {
   const issuesShown = showAll ? preview?.report.issues ?? [] : (preview?.report.issues ?? []).slice(0, 30);
 
   return (
-    <div className="grid">
+    <>
       <section className="card wide">
         <h1>Import de données</h1>
         <p className="lead">Excel, CSV, texte ou JSON. Le fichier est analysé d'abord : rien n'est écrit sans votre confirmation.</p>
@@ -196,6 +196,6 @@ export function ImportPage({ world, role, onChange }: Props) {
         </section>
       )}
 
-    </div>
+    </>
   );
 }

@@ -125,6 +125,24 @@ impl Store {
         self.world()
     }
 
+    /// Inscrit une modification au journal (§99).
+    pub fn log_edit(
+        &self,
+        role: &str,
+        entity: &str,
+        uid: &str,
+        field: &str,
+        old: Option<&str>,
+        new: Option<&str>,
+    ) -> Result<()> {
+        let day = self.world()?.current_day;
+        self.conn.execute(
+            "INSERT INTO edit_log (at_utc, world_day, actor, role, entity, entity_uid, field, old_value, new_value) VALUES (?1, ?2, 'user', ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![now_utc(), day, role, entity, uid, field, old, new],
+        )?;
+        Ok(())
+    }
+
     pub fn edit_log(&self) -> Result<Vec<EditEntry>> {
         let mut stmt = self.conn.prepare(
             "SELECT world_day, actor, role, entity, entity_uid, field, old_value, new_value FROM edit_log ORDER BY id",

@@ -1,0 +1,429 @@
+import { useEffect, useState } from "react";
+import { sim, ATTR_LABELS, type FixtureOut, type MatchDetail, type PlayerOut } from "../../ipc/sim";
+import { Card, Gen, Msg, Pager, Table, useLoad } from "../../components/ui";
+import { useGame } from "./nav";
+
+const NotStarted = () => {
+  const { go } = useGame();
+  return <Card wide title="Simulation non démarrée"><p className="muted">Ouvrez un monde puis lancez la simulation depuis l'Accueil.</p><button className="btn" onClick={() => go("accueil")}>Aller à l'Accueil</button></Card>;
+};
+
+function dayOf(iso: string): number {
+  const [y, m, d] = iso.split("-").map(Number);
+  return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(2027, 6, 1)) / 86400000);
+}
+
+export function MatchList({ rows }: { rows: FixtureOut[] }) {
+  const { go } = useGame();
+  return <Table rows={rows} empty="Aucun match." onRow={(f) => f.score && go("match", `${f.season}:${f.id}`)} cols={[
+    { head: "Date", cell: (f) => f.date },
+    { head: "Compétition", cell: (f) => f.competition },
+    { head: "Domicile", cell: (f) => f.home, className: "right" },
+    { head: "Score", cell: (f) => f.score ? <strong>{f.score}</strong> : <span className="muted">—</span>, className: "center" },
+    { head: "Extérieur", cell: (f) => f.away },
+  ]} />;
+}
+
+// ---------- Tableau de bord ----------
+export function Dashboard() {
+  const { status, tick, go, refresh } = useGame();
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const mine = status?.controlled?.[0]?.[0] ?? null;
+  const today = status ? dayOf(status.date) : 0;
+  const next = useLoad(() => (status?.started ? sim.fixtures(today, today + 30, mine, 8) : Promise.resolve([])), [status?.date, mine, tick]);
+  const last = useLoad(() => (status?.started ? sim.fixtures(today - 30, today, mine, 50) : Promise.resolve([])), [status?.date, mine, tick]);
+  const news = useLoad(() => (status?.started ? sim.news(0, 8, null) : Promise.resolve([])), [status?.date, tick]);
+  if (!status) return null;
+  if (!status.started) {
+    return (
+      <Card wide title="Lancer la simulation">
+        <p>Le monde ouvert n'est pas encore simulé. Le lancement place les clubs et joueurs importés, puis complète la pyramide de 512 clubs avec des clubs et joueurs <strong>générés, marqués comme tels</strong>.</p>
+        <button className="btn primary" disabled={busy} onClick={async () => { setBusy(true); try { await sim.start(); await refresh(); setMsg({ ok: true, text: "Simulation lancée." }); } catch (e) { setMsg({ ok: false, text: String(e) }); } setBusy(false); }}>{busy ? "Création du monde…" : "Lancer la simulation"}</button>
+        <Msg m={msg} />
+      </Card>
+    );
+  }
+  const played = (last.data ?? []).filter((f) => f.score).slice(-5);
+  return (
+    <>
+      {status.pending.length > 0 && <Card wide title="Décision obligatoire"><p className="confirm">{status.pending[0].title}</p><p className="muted">Rôle habilité : Directeur de la MFA.</p><button className="btn primary" onClick={() => go("mfa")}>Ouvrir le centre MFA</button></Card>}
+      {status.notes.length > 0 && <Card wide title="À savoir">{status.notes.map((n) => <p key={n} className="muted">{n}</p>)}</Card>}
+      <Card title="Vos clubs">{status.controlled.map(([uid, name]) => <p key={uid}><button className="link" onClick={() => go("clubs", uid)}>{name}</button></p>)}</Card>
+      <Card title={`Prochains matchs — ${status.controlled[0]?.[1] ?? ""}`}><MatchList rows={(next.data ?? []).filter((f) => !f.score)} /></Card>
+      <Card title="Derniers résultats"><MatchList rows={played} /></Card>
+      <Card title="Actualités" actions={<button className="btn" onClick={() => go("actualites")}>Tout voir</button>}>
+        {(news.data ?? []).map((n, i) => <div key={i} className="news"><span className="snap-meta">{n.date} · {n.category}</span><div><strong>{n.title}</strong></div><div className="muted">{n.body}</div></div>)}
+      </Card>
+    </>
+  );
+}
+
+// ---------- Championnats ----------
+export function Leagues() {
+  const { status, tick, go } = useGame();
+  const [div, setDiv] = useState("kings-league");
+  const [grp, setGrp] = useState("A");
+  const groups = status?.divisions.find((d) => d[0] === div)?.[2] ?? ["A"];
+  const rows = useLoad(() => (status?.started ? sim.standings(div, grp) : Promise.resolve([])), [div, grp, tick, status?.date]);
+  if (!status?.started) return <NotStarted />;
+  return (
+    <Card wide title="Classements" actions={
+      <div className="form">
+        <select value={div} onChange={(e) => { setDiv(e.target.value); setGrp("A"); }}>{status.divisions.map((d) => <option key={d[0]} value={d[0]}>{d[1]}</option>)}</select>
+        <select value={grp} onChange={(e) => setGrp(e.target.value)}>{groups.map((g) => <option key={g}>{g}</option>)}</select>
+      </div>}>
+      <Table rows={rows.data ?? []} onRow={(r) => go("clubs", r.club.uid)} cols={[
+        { head: "#", cell: (r) => r.pos },
+        { head: "Club", cell: (r) => <>{r.club.name}{r.club.controlled && <span className="tag tag-official">vous</span>}{r.club.generated && <span className="tag">généré</span>}</> },
+        { head: "J", cell: (r) => r.played }, { head: "G", cell: (r) => r.won }, { head: "N", cell: (r) => r.drawn }, { head: "P", cell: (r) => r.lost },
+        { head: "BP", cell: (r) => r.gf }, { head: "BC", cell: (r) => r.ga }, { head: "Diff", cell: (r) => r.gf - r.ga }, { head: "Pts", cell: (r) => <strong>{r.points}</strong> },
+      ]} />
+      <p className="snap-meta">Départage provisoire (D-02 non tranchée) : points, différence de buts, buts marqués, fair-play.</p>
+    </Card>
+  );
+}
+
+// ---------- Calendrier ----------
+export function Calendar() {
+  const { status, tick } = useGame();
+  const [span, setSpan] = useState(7);
+  const [offset, setOffset] = useState(0);
+  const [club, setClub] = useState<string>("");
+  const today = status ? dayOf(status.date) : 0;
+  const rows = useLoad(() => (status?.started ? sim.fixtures(today + offset, today + offset + span - 1, club || null, 400) : Promise.resolve([])), [today, offset, span, club, tick]);
+  if (!status?.started) return <NotStarted />;
+  return (
+    <Card wide title="Calendrier" actions={
+      <div className="form">
+        <select value={span} onChange={(e) => setSpan(Number(e.target.value))}><option value={1}>Journée</option><option value={7}>Semaine</option><option value={31}>Mois</option><option value={366}>Saison</option></select>
+        <select value={club} onChange={(e) => setClub(e.target.value)}><option value="">Tous les clubs</option>{status.controlled.map(([u, n]) => <option key={u} value={u}>{n}</option>)}</select>
+        <button className="btn" onClick={() => setOffset(offset - span)}>‹</button><button className="btn" onClick={() => setOffset(0)}>Aujourd'hui</button><button className="btn" onClick={() => setOffset(offset + span)}>›</button>
+      </div>}>
+      <MatchList rows={rows.data ?? []} />
+    </Card>
+  );
+}
+
+// ---------- Compétitions ----------
+export function Competitions() {
+  const { status, tick } = useGame();
+  const rows = useLoad(() => (status?.started ? sim.fixtures(0, 99999, null, 5000) : Promise.resolve([])), [tick, status?.date]);
+  if (!status?.started) return <NotStarted />;
+  const cup = (rows.data ?? []).filter((f) => f.competition.startsWith("Coupe"));
+  const po = (rows.data ?? []).filter((f) => f.competition.startsWith("Barrage"));
+  const latest = cup.filter((f) => f.score).slice(-40);
+  return (
+    <>
+      <Card wide title="Coupe de Miréva — 512 clubs, 8 tours aller-retour et finale"><p className="muted">{cup.length} match(s) programmé(s) cette saison, {cup.filter((f) => f.score).length} joué(s).</p><MatchList rows={latest.length ? latest : cup.slice(0, 40)} /></Card>
+      <Card wide title="Barrages de montée"><MatchList rows={po} /></Card>
+      <Card wide title="Compétitions européennes, internationales et de jeunes"><p className="muted">Non simulées dans cette version : les pays étrangers et leurs clubs restent à fournir (§16).</p></Card>
+    </>
+  );
+}
+
+// ---------- Match et 2D ----------
+export function Match({ param }: { param?: string }) {
+  const [season, id] = (param ?? "0:0").split(":").map(Number);
+  const m = useLoad(() => sim.match(season, id), [season, id]);
+  const [t, setT] = useState(0);
+  const [speed, setSpeed] = useState(0);
+  useEffect(() => { if (!speed) return; const h = setInterval(() => setT((x) => (x >= 121 ? (setSpeed(0), x) : x + 1)), 1000 / speed); return () => clearInterval(h); }, [speed]);
+  if (m.error) return <Card wide title="Match"><p className="error">{m.error}</p></Card>;
+  const d: MatchDetail | null = m.data;
+  if (!d) return null;
+  const r = d.result;
+  const name = (p: number | null) => (p == null ? "" : d.names[String(p)] ?? "?");
+  const shown = r.events.filter((e) => e.minute <= t);
+  const score = [shown.filter((e) => e.kind === "goal" && e.home_side).length, shown.filter((e) => e.kind === "goal" && !e.home_side).length];
+  const cur = shown[shown.length - 1];
+  const label: Record<string, string> = { goal: "⚽ But", save: "Arrêt", miss: "Tir manqué", yellow: "🟨 Carton jaune", red: "🟥 Carton rouge", injury: "Blessure", sub: "Remplacement", offside: "Hors-jeu", pen_scored: "Tir au but réussi", pen_missed: "Tir au but manqué" };
+  const bx = cur ? (cur.home_side ? cur.x : 100 - cur.x) : 50;
+  const by = cur ? cur.y : 50;
+  return (
+    <>
+      <Card wide title={`${d.fixture.home || "Domicile"} ${score[0]} – ${score[1]} ${d.fixture.away || "Extérieur"}`}>
+        <p className="muted">{d.fixture.competition} · {d.fixture.date} · {r.attendance.toLocaleString("fr-FR")} spectateurs · {r.weather} · score final {r.hg}-{r.ag}{r.extra_time ? " ap" : ""}{r.pens ? ` (${r.pens[0]}-${r.pens[1]} tab)` : ""}</p>
+        <svg viewBox="0 0 105 68" className="pitch" role="img" aria-label="Terrain">
+          <rect x="0" y="0" width="105" height="68" className="grass" />
+          <line x1="52.5" y1="0" x2="52.5" y2="68" className="mark" /><circle cx="52.5" cy="34" r="9.15" className="mark" fill="none" />
+          <rect x="0" y="13.8" width="16.5" height="40.3" className="mark" fill="none" /><rect x="88.5" y="13.8" width="16.5" height="40.3" className="mark" fill="none" />
+          <circle cx={bx * 1.05} cy={by * 0.68} r="1.4" className={"ball" + (cur?.kind === "goal" ? " goal" : "")} style={{ transition: "all .4s" }} />
+        </svg>
+        <div className="form">
+          <span className="mono">{Math.min(t, r.extra_time ? 120 : 90)}′</span>
+          <input type="range" min={0} max={121} value={t} onChange={(e) => setT(Number(e.target.value))} style={{ flex: 1 }} />
+          <button className="btn" onClick={() => setSpeed(speed ? 0 : 2)}>{speed ? "Pause" : "Lecture"}</button>
+          <button className="btn" onClick={() => setSpeed(8)}>Accélérer</button>
+          <button className="btn" onClick={() => { setSpeed(0); setT(121); }}>Fin du match</button>
+        </div>
+        {cur && <p><strong>{cur.minute}′ {label[cur.kind] ?? cur.kind}</strong> — {name(cur.player)}{cur.other != null && cur.kind === "goal" ? ` (passe de ${name(cur.other)})` : ""}{cur.kind === "sub" ? ` remplace ${name(cur.other)}` : ""}</p>}
+      </Card>
+      <Card title="Statistiques">
+        <Table rows={[
+          ["Possession", `${r.stats.possession_home} %`, `${100 - r.stats.possession_home} %`], ["Tirs", r.stats.shots[0], r.stats.shots[1]], ["Tirs cadrés", r.stats.on_target[0], r.stats.on_target[1]],
+          ["Arrêts", r.stats.saves[0], r.stats.saves[1]], ["Corners", r.stats.corners[0], r.stats.corners[1]], ["Fautes", r.stats.fouls[0], r.stats.fouls[1]], ["Hors-jeu", r.stats.offsides[0], r.stats.offsides[1]],
+        ] as [string, any, any][]} cols={[{ head: "", cell: (x) => x[0] }, { head: "Domicile", cell: (x) => x[1] }, { head: "Extérieur", cell: (x) => x[2] }]} />
+      </Card>
+      <Card title="Commentaires">
+        <div className="feed">{shown.filter((e) => e.kind !== "miss").slice().reverse().map((e, i) => <div key={i}><span className="mono">{e.minute}′</span> {e.home_side ? "🏠" : "✈"} {label[e.kind] ?? e.kind} — {name(e.player)}{e.kind === "goal" && e.other != null ? ` (${name(e.other)})` : ""}</div>)}</div>
+      </Card>
+    </>
+  );
+}
+
+// ---------- Joueurs ----------
+export function Players({ param }: { param?: string }) {
+  const { status, tick, role, go } = useGame();
+  const [q, setQ] = useState(param ?? "");
+  const [pos, setPos] = useState("");
+  const [sort, setSort] = useState("gen");
+  const [free, setFree] = useState(false);
+  const [offset, setOffset] = useState(0);
+  const [sel, setSel] = useState<PlayerOut | null>(null);
+  const page = useLoad(() => (status?.started ? sim.players(q, pos || null, sort, offset, 50, free) : Promise.resolve({ total: 0, items: [] })), [q, pos, sort, offset, free, tick, status?.date]);
+  if (!status?.started) return <NotStarted />;
+  return (
+    <>
+      <Card wide title="Joueurs" actions={
+        <div className="form">
+          <input placeholder="Nom ou club…" value={q} onChange={(e) => { setQ(e.target.value); setOffset(0); }} />
+          <select value={pos} onChange={(e) => { setPos(e.target.value); setOffset(0); }}><option value="">Tous postes</option>{["G", "DD", "DC", "DG", "MDC", "MC", "MOC", "AD", "AG", "BU"].map((p) => <option key={p}>{p}</option>)}</select>
+          <select value={sort} onChange={(e) => setSort(e.target.value)}><option value="gen">GEN</option><option value="potential">Potentiel</option><option value="goals">Buts</option><option value="age">Âge</option></select>
+          <label className="check"><input type="checkbox" checked={free} onChange={(e) => setFree(e.target.checked)} /> Libres</label>
+        </div>}>
+        <Table rows={page.data?.items ?? []} onRow={setSel} cols={[
+          { head: "Nom", cell: (p) => <>{p.name}{p.generated && <span className="tag">généré</span>}{p.injured && <span className="tag tag-err">blessé</span>}</> },
+          { head: "Âge", cell: (p) => p.age }, { head: "Poste", cell: (p) => p.pos }, { head: "GEN", cell: (p) => <Gen v={p.gen} /> }, { head: "Pot.", cell: (p) => p.potential },
+          { head: "Club", cell: (p) => p.club ?? <span className="muted">libre</span> }, { head: "Valeur", cell: (p) => p.value }, { head: "MJ", cell: (p) => p.apps }, { head: "Buts", cell: (p) => p.goals },
+        ]} />
+        <Pager offset={offset} limit={50} total={page.data?.total ?? 0} onChange={setOffset} />
+      </Card>
+      {sel && <PlayerCard p={sel} role={role} controlled={status.controlled} onClub={(u) => go("clubs", u)} onChange={(p) => { setSel(p); page.reload(); }} />}
+    </>
+  );
+}
+
+export function PlayerCard({ p, role, controlled, onClub, onChange }: { p: PlayerOut; role: string; controlled: [string, string][]; onClub: (uid: string) => void; onChange: (p: PlayerOut) => void }) {
+  const [fee, setFee] = useState("");
+  const [buyer, setBuyer] = useState(controlled[0]?.[0] ?? "");
+  const [attrs, setAttrs] = useState<number[]>(p.attrs);
+  const [pot, setPot] = useState(p.potential);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => { setAttrs(p.attrs); setPot(p.potential); setMsg(null); }, [p.uid]);
+  const mineOwned = controlled.some(([u]) => u === p.club_uid);
+  const act = async (f: () => Promise<any>, ok?: string) => { try { const r = await f(); setMsg({ ok: true, text: typeof r === "string" ? r : ok ?? "Fait." }); } catch (e) { setMsg({ ok: false, text: String(e) }); } };
+  return (
+    <Card wide title={`${p.name} — ${p.pos}, ${p.age} ans`} actions={p.club_uid && <button className="btn" onClick={() => onClub(p.club_uid!)}>{p.club}</button>}>
+      <div className="grid">
+        <dl className="facts">
+          <dt>GEN / potentiel</dt><dd><Gen v={p.gen} /> / {p.potential} {p.edited && <span className="tag">édité EFL</span>}</dd>
+          <dt>Nationalité</dt><dd>{p.nationality || "—"}</dd><dt>Valeur</dt><dd>{p.value}</dd><dt>Salaire</dt><dd>{p.wage} / semaine</dd>
+          <dt>Contrat</dt><dd>jusqu'en {p.contract_end}</dd><dt>Forme · moral · fatigue</dt><dd>{p.form} · {p.morale} · {p.fatigue}</dd>
+          <dt>Saison</dt><dd>{p.apps} match(s), {p.goals} but(s), {p.assists} passe(s), note {p.rating.toFixed(1)}</dd><dt>Carrière</dt><dd>{p.career_apps} matchs, {p.career_goals} buts</dd>
+          <dt>Provenance</dt><dd>{p.generated ? "générée (provisoire)" : "officielle"}</dd>
+        </dl>
+        <div>{ATTR_LABELS.map((l, i) => <div key={l} className="attr"><span>{l}</span><div className="bar"><div style={{ width: `${p.attrs[i]}%` }} /></div><span className="mono">{p.attrs[i]}</span></div>)}</div>
+      </div>
+      {role === "president" && !mineOwned && controlled.length > 0 && (
+        <div className="form">
+          <select value={buyer} onChange={(e) => setBuyer(e.target.value)}>{controlled.map(([u, n]) => <option key={u} value={u}>{n}</option>)}</select>
+          <label>Offre (€)<input value={fee} onChange={(e) => setFee(e.target.value.replace(/\D/g, ""))} inputMode="numeric" /></label>
+          <button className="btn primary" disabled={!fee} onClick={() => act(() => sim.offer(p.uid, buyer, Number(fee)))}>Faire une offre</button>
+        </div>
+      )}
+      {role === "president" && mineOwned && (
+        <div className="form">
+          <select value={buyer} onChange={(e) => setBuyer(e.target.value)}>{controlled.filter(([u]) => u !== p.club_uid).map(([u, n]) => <option key={u} value={u}>{n}</option>)}</select>
+          <button className="btn" onClick={() => act(() => sim.loan(p.uid, buyer), "Prêt enregistré jusqu'à la fin de saison.")}>Prêter à ce club</button>
+        </div>
+      )}
+      {role === "efl_manager" && (
+        <div className="form">
+          {ATTR_LABELS.map((l, i) => <label key={l}>{l}<input value={attrs[i]} onChange={(e) => { const v = [...attrs]; v[i] = Number(e.target.value.replace(/\D/g, "")) || 0; setAttrs(v); }} /></label>)}
+          <label>Potentiel<input value={pot} onChange={(e) => setPot(Number(e.target.value.replace(/\D/g, "")) || 0)} /></label>
+          <button className="btn primary" onClick={() => act(async () => { const np = await sim.eflEdit(role, p.uid, attrs, pot); onChange(np); return "Joueur modifié et journalisé."; })}>Enregistrer (EFL)</button>
+        </div>
+      )}
+      {role !== "president" && role !== "efl_manager" && <p className="snap-meta">Offres et prêts : rôle Président ; édition : rôle EFL Manager.</p>}
+      <Msg m={msg} />
+    </Card>
+  );
+}
+
+// ---------- Clubs ----------
+export function Clubs({ param }: { param?: string }) {
+  const { status, tick, role, go } = useGame();
+  const [q, setQ] = useState("");
+  const [uid, setUid] = useState<string | null>(param ?? null);
+  useEffect(() => setUid(param ?? null), [param]);
+  const list = useLoad(() => (status?.started && !uid ? sim.clubs(q) : Promise.resolve([])), [q, uid, tick]);
+  const det = useLoad(() => (status?.started && uid ? sim.club(uid) : Promise.resolve(null)), [uid, tick, status?.date]);
+  const [amount, setAmount] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [sel, setSel] = useState<PlayerOut | null>(null);
+  if (!status?.started) return <NotStarted />;
+  if (uid && det.data) {
+    const d = det.data;
+    return (
+      <>
+        <Card wide title={d.club.name} actions={<button className="btn" onClick={() => go("clubs")}>‹ Tous les clubs</button>}>
+          <dl className="facts">
+            <dt>Division</dt><dd>{d.club.division} · groupe {d.club.group}</dd><dt>Ville · stade</dt><dd>{d.club.city} · {d.stadium} ({d.capacity.toLocaleString("fr-FR")} places)</dd>
+            <dt>Couleurs</dt><dd>{d.colors}</dd><dt>Entraîneur</dt><dd>{d.coach} (qualité {d.coach_quality}, provisoire)</dd><dt>Réputation</dt><dd>{d.club.reputation}</dd>
+            <dt>Solde</dt><dd className={d.club.balance_cents < 0 ? "error" : ""}>{d.club.balance}</dd>{d.points_penalty > 0 && <><dt>Sanction</dt><dd className="error">−{d.points_penalty} pts</dd></>}
+            <dt>Provenance</dt><dd>{d.club.generated ? "club généré (provisoire)" : "club officiel"}{d.club.controlled ? " · club présidé par vous" : ""}</dd>
+          </dl>
+          {d.club.controlled && role === "president" && (
+            <div className="form"><label>Injection du propriétaire (€)<input value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} /></label>
+              <button className="btn" disabled={!amount} onClick={async () => { try { await sim.inject(d.club.uid, Number(amount)); setMsg({ ok: true, text: "Injection enregistrée au journal." }); det.reload(); } catch (e) { setMsg({ ok: false, text: String(e) }); } }}>Injecter</button></div>
+          )}
+          <Msg m={msg} />
+        </Card>
+        <Card wide title={`Effectif (${d.squad.length})`}>
+          <Table rows={d.squad} onRow={setSel} cols={[
+            { head: "Poste", cell: (p) => p.pos }, { head: "Nom", cell: (p) => <>{p.name}{p.generated && <span className="tag">généré</span>}{p.injured && <span className="tag tag-err">blessé</span>}{p.suspended > 0 && <span className="tag tag-err">suspendu</span>}</> },
+            { head: "Âge", cell: (p) => p.age }, { head: "GEN", cell: (p) => <Gen v={p.gen} /> }, { head: "Pot.", cell: (p) => p.potential }, { head: "MJ", cell: (p) => p.apps }, { head: "Buts", cell: (p) => p.goals }, { head: "Salaire", cell: (p) => p.wage }, { head: "Contrat", cell: (p) => p.contract_end },
+          ]} />
+        </Card>
+        {sel && <PlayerCard p={sel} role={role} controlled={status.controlled} onClub={(u) => setUid(u)} onChange={(p) => { setSel(p); det.reload(); }} />}
+        <Card title="Finances (totaux)"><Table rows={d.totals} cols={[{ head: "Nature", cell: (t) => t[0] }, { head: "Total", cell: (t) => t[1], className: "right" }]} /></Card>
+        <Card title="Dernières opérations"><Table rows={d.ledger.slice(0, 20)} cols={[{ head: "Date", cell: (l) => l.date }, { head: "Libellé", cell: (l) => l.label }, { head: "Montant", cell: (l) => <span className={l.amount < 0 ? "error" : "ok"}>{(l.amount / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" })}</span>, className: "right" }]} /></Card>
+      </>
+    );
+  }
+  return (
+    <Card wide title="Clubs" actions={<input placeholder="Rechercher un club ou une ville…" value={q} onChange={(e) => setQ(e.target.value)} />}>
+      <Table rows={list.data ?? []} onRow={(c) => setUid(c.uid)} cols={[
+        { head: "Club", cell: (c) => <>{c.name}{c.controlled && <span className="tag tag-official">vous</span>}{c.generated && <span className="tag">généré</span>}</> },
+        { head: "Division", cell: (c) => `${c.division} ${c.group}` }, { head: "Ville", cell: (c) => c.city }, { head: "GEN moyen", cell: (c) => c.avg_gen }, { head: "Solde", cell: (c) => c.balance, className: "right" },
+      ]} />
+    </Card>
+  );
+}
+
+// ---------- Transferts ----------
+export function Transfers() {
+  const { status, tick, go } = useGame();
+  const rows = useLoad(() => (status?.started ? sim.transfers(200) : Promise.resolve([])), [tick, status?.date]);
+  if (!status?.started) return <NotStarted />;
+  return (
+    <Card wide title="Transferts et prêts" actions={<button className="btn" onClick={() => go("joueurs")}>Chercher un joueur</button>}>
+      <p className="muted">Fenêtres provisoires : juillet–août et janvier. L'IA des clubs recrute à chaque lundi de fenêtre ; vos offres se font depuis la fiche d'un joueur (rôle Président).</p>
+      <Table rows={rows.data ?? []} empty="Aucun transfert pour l'instant." cols={[
+        { head: "Date", cell: (r) => r[0].date }, { head: "Joueur", cell: (r) => r[0].player }, { head: "De", cell: (r) => r[1] }, { head: "Vers", cell: (r) => r[2] }, { head: "Type", cell: (r) => r[0].kind }, { head: "Montant", cell: (r) => r[3], className: "right" },
+      ]} />
+    </Card>
+  );
+}
+
+// ---------- Finances ----------
+export function Finances() {
+  const { status } = useGame();
+  const { go } = useGame();
+  const list = useLoad(() => (status?.started ? sim.clubs("") : Promise.resolve([])), [status?.date]);
+  if (!status?.started) return <NotStarted />;
+  const rows = (list.data ?? []).slice().sort((a, b) => b.balance_cents - a.balance_cents);
+  return (
+    <Card wide title="Finances des clubs">
+      <p className="muted">Barèmes provisoires (billetterie, droits TV, sponsors, salaires, primes) en attente de la décision D-20 ; chaque opération est inscrite au journal du club.</p>
+      <Table rows={rows} onRow={(c) => go("clubs", c.uid)} cols={[{ head: "Club", cell: (c) => c.name }, { head: "Division", cell: (c) => c.division }, { head: "Solde", cell: (c) => <span className={c.balance_cents < 0 ? "error" : ""}>{c.balance}</span>, className: "right" }]} />
+    </Card>
+  );
+}
+
+// ---------- Actualités ----------
+export function NewsPage() {
+  const { status, tick } = useGame();
+  const [cat, setCat] = useState("");
+  const [offset, setOffset] = useState(0);
+  const rows = useLoad(() => (status?.started ? sim.news(offset, 50, cat || null) : Promise.resolve([])), [cat, offset, tick, status?.date]);
+  if (!status?.started) return <NotStarted />;
+  return (
+    <Card wide title="Actualités" actions={<select value={cat} onChange={(e) => { setCat(e.target.value); setOffset(0); }}><option value="">Toutes</option>{["Résultats", "Transferts", "Compétitions", "Joueurs", "Institutions"].map((c) => <option key={c}>{c}</option>)}</select>}>
+      {(rows.data ?? []).map((n, i) => <div key={i} className="news"><span className="snap-meta">{n.date} · {n.category}</span><div><strong>{n.title}</strong></div><div className="muted">{n.body}</div></div>)}
+      <div className="pager"><button className="btn" disabled={!offset} onClick={() => setOffset(Math.max(0, offset - 50))}>‹ Plus récentes</button><button className="btn" disabled={(rows.data ?? []).length < 50} onClick={() => setOffset(offset + 50)}>Plus anciennes ›</button></div>
+    </Card>
+  );
+}
+
+// ---------- Historique ----------
+export function History() {
+  const { status, tick } = useGame();
+  const a = useLoad(() => (status?.started ? sim.archives() : Promise.resolve([])), [tick]);
+  if (!status?.started) return <NotStarted />;
+  if (!(a.data ?? []).length) return <Card wide title="Historique"><p className="muted">Aucune saison terminée pour l'instant.</p></Card>;
+  return (
+    <>
+      {(a.data ?? []).map((s: any) => (
+        <Card wide key={s.season} title={`Saison ${s.season}-${s.season + 1}`}>
+          <p>Coupe de Miréva : <strong>{s.cup_winner ?? "—"}</strong>{s.top_scorer && <> · meilleur buteur : {s.top_scorer[0]} ({s.top_scorer[1]}, {s.top_scorer[2]} buts)</>}</p>
+          <Table rows={s.champions} cols={[{ head: "Division", cell: (c: any) => `${c[0]} ${c[1]}` }, { head: "Champion", cell: (c: any) => <strong>{c[2]}</strong> }]} />
+          <details><summary>Montées et descentes ({s.movements.length})</summary><Table rows={s.movements} cols={[{ head: "Club", cell: (m: any) => m[0] }, { head: "De", cell: (m: any) => m[1] }, { head: "Vers", cell: (m: any) => m[2] }, { head: "Motif", cell: (m: any) => m[3] }]} /></details>
+        </Card>
+      ))}
+    </>
+  );
+}
+
+// ---------- MFA ----------
+export function Mfa() {
+  const { status, role, refresh, tick } = useGame();
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const clubs = useLoad(() => (status?.started ? sim.clubs("") : Promise.resolve([])), [tick]);
+  const [club, setClub] = useState("");
+  const [pts, setPts] = useState("0");
+  const [fine, setFine] = useState("0");
+  const [ban, setBan] = useState("0");
+  const [reason, setReason] = useState("");
+  if (!status?.started) return <NotStarted />;
+  const act = async (f: () => Promise<any>, ok: string) => { try { await f(); setMsg({ ok: true, text: ok }); await refresh(); } catch (e) { setMsg({ ok: false, text: String(e) }); } };
+  return (
+    <>
+      <Card wide title="Centre de contrôle de la MFA">
+        {role !== "mfa" && <p className="confirm">Vous consultez en tant que « {role} ». Les décisions exigent le rôle Directeur de la MFA (barre du haut).</p>}
+        <Msg m={msg} />
+      </Card>
+      <Card title="Décisions en attente">
+        {status.pending.length === 0 ? <p className="muted">Aucune.</p> : status.pending.map((p) => (
+          <div key={p.kind}><p><strong>{p.title}</strong></p><p className="muted">Bloque la progression du temps.</p>
+            <button className="btn primary" disabled={role !== "mfa"} onClick={() => act(() => sim.mfaValidate(role), "Montées et descentes validées ; nouvelle saison lancée.")}>Valider les montées et descentes</button></div>
+        ))}
+      </Card>
+      <Card title="Sanctionner un club">
+        <form className="form" onSubmit={(e) => { e.preventDefault(); act(() => sim.mfaSanction(role, club, Number(pts), Number(fine), Number(ban), reason), "Sanction appliquée et publiée."); }}>
+          <label>Club<select value={club} onChange={(e) => setClub(e.target.value)}><option value="">—</option>{(clubs.data ?? []).map((c) => <option key={c.uid} value={c.uid}>{c.name} ({c.division})</option>)}</select></label>
+          <label>Points retirés<input value={pts} onChange={(e) => setPts(e.target.value.replace(/\D/g, ""))} /></label>
+          <label>Amende (€)<input value={fine} onChange={(e) => setFine(e.target.value.replace(/\D/g, ""))} /></label>
+          <label>Interdiction de recrutement (jours)<input value={ban} onChange={(e) => setBan(e.target.value.replace(/\D/g, ""))} /></label>
+          <label>Motif<input value={reason} onChange={(e) => setReason(e.target.value)} /></label>
+          <button className="btn primary" disabled={role !== "mfa" || !club || !reason.trim()}>Appliquer</button>
+        </form>
+      </Card>
+      <Card wide title="Hors de cette version"><p className="muted">Licences, reports, rachats, fusions, créations de clubs, quotas européens et dossiers d'enquête : non développés (voir le rapport).</p></Card>
+    </>
+  );
+}
+
+// ---------- Entraîneurs ----------
+export function Coaches() {
+  const { status, go } = useGame();
+  const list = useLoad(() => (status?.started ? sim.clubs("") : Promise.resolve([])), [status?.date]);
+  if (!status?.started) return <NotStarted />;
+  return <Card wide title="Entraîneurs"><p className="muted">Consultez l'entraîneur sur la fiche de chaque club. Mouvements d'entraîneurs : non développés.</p><Table rows={list.data ?? []} onRow={(c) => go("clubs", c.uid)} cols={[{ head: "Club", cell: (c) => c.name }, { head: "Division", cell: (c) => c.division }]} /></Card>;
+}
+
+// ---------- Éditeurs ----------
+export function Editors() {
+  const { role, go } = useGame();
+  return <Card wide title="Éditeur EFL"><p>Ouvrez la fiche d'un joueur : avec le rôle <strong>EFL Manager</strong>, ses 6 attributs et son potentiel sont modifiables. Le GEN est recalculé et le joueur marqué « édité » ; la progression ne l'écrase plus.</p>{role !== "efl_manager" && <p className="confirm">Rôle actif : {role}. Passez en EFL Manager dans la barre du haut.</p>}<button className="btn primary" onClick={() => go("joueurs")}>Aller aux joueurs</button></Card>;
+}
+
+// ---------- Export ----------
+export async function downloadExport(what: string) {
+  const json = await sim.exportJson(what);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+  a.download = `mireva-${what}.json`;
+  a.click();
+}

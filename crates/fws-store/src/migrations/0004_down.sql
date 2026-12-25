@@ -1,0 +1,8 @@
+DROP TRIGGER IF EXISTS ledger_no_delete;
+DROP TRIGGER IF EXISTS ledger_append_only;
+DROP TABLE IF EXISTS season_archive;
+DROP TABLE IF EXISTS news;
+DROP TABLE IF EXISTS transfer_log;
+DROP TABLE IF EXISTS ledger;
+DROP TABLE IF EXISTS match_result;
+DROP TABLE IF EXISTS sim_state;

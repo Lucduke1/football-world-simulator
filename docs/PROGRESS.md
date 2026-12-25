@@ -32,3 +32,5 @@
 | Import transactionnel, conflits, point de restauration | testé |
 | Création du monde officiel bloquée si incomplet | testé |
 | Écran Import | compilé, aperçu navigateur vérifié, non lancé sous Windows |
+
+## V0.4 — livrée (monde jouable). Tests : 78 réussis, 0 échec. Application vérifiée en vrai (Linux, écran virtuel) : création du monde officiel, saison complète (9 031 matchs), validation MFA, saison 2, revue 2D.

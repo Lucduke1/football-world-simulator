@@ -9,6 +9,7 @@ description = "Persistance SQLite : un seul écrivain, migrations versionnées e
 fws-core.workspace = true
 fws-rules.workspace = true
 fws-import.workspace = true
+fws-sim.workspace = true
 rusqlite.workspace = true
 thiserror.workspace = true
 serde.workspace = true

@@ -1,5 +1,13 @@
 # Journal des versions
 
+
+## 0.4.0 — monde jouable (livraison globale)
+- Simulation complète : 512 clubs (128 officiels importés + 384 générés, marqués), effectifs complétés à 25 par des joueurs générés marqués « GENP- ».
+- Championnats aller-retour, coupe à 512 (1 021 matchs), barrages, fin de saison bloquée par la décision MFA.
+- Moteur de match minute par minute (tirs, buts, passes décisives, cartons, blessures, remplacements, prolongation, tirs au but) avec revue 2D.
+- Finances (billetterie, droits TV, salaires, primes, injections tracées), transferts et prêts IA, offres du joueur, sanctions MFA, édition EFL tracée.
+- Actualités, historique des saisons, export JSON, sauvegardes automatiques après chaque avance.
+- Interface : 13 pages jouables, contrôle du temps (+1 j, +1 sem., +1 mois, fin de saison, interruption).
 ## 0.3.0 — 2026-12-25 (développée et testée sous Linux ; non encore livrée sous Windows)
 
 - Pyramide officielle de 512 clubs et règles du dossier (montées, descentes, barrages, classement comparatif) en données, crate `fws-rules`.

@@ -13,25 +13,33 @@ pub struct ColumnMapping {
     pub columns: Vec<Option<String>>,
 }
 
-fn field_for(entity: Entity, header: &str) -> Option<&'static str> {
+/// Meilleure correspondance d'un en-tête : (champ, score). Exacte = 1000 + longueur, préfixe = longueur.
+fn best_field(entity: Entity, header: &str) -> Option<(&'static str, usize)> {
     let h = normalize(header);
     if h.is_empty() {
         return None;
     }
-    // Correspondance exacte d'abord, puis préfixe (« date_naissance (AAAA-MM-JJ) » → date_naissance).
-    let exact = entity
-        .fields()
-        .iter()
-        .find(|f| f.synonyms.iter().any(|s| normalize(s) == h));
-    let prefix = || {
-        entity.fields().iter().find(|f| {
-            f.synonyms.iter().any(|s| {
-                let s = normalize(s);
-                s.len() >= 4 && h.starts_with(&s)
-            })
-        })
-    };
-    exact.or_else(prefix).map(|f| f.key)
+    let mut best: Option<(&'static str, usize)> = None;
+    for f in entity.fields() {
+        for syn in f.synonyms {
+            let s = normalize(syn);
+            let score = if s == h {
+                1000 + s.len()
+            } else if s.len() >= 4 && h.starts_with(&s) {
+                s.len()
+            } else {
+                0
+            };
+            if score > 0 && best.is_none_or(|b| score > b.1) {
+                best = Some((f.key, score));
+            }
+        }
+    }
+    best
+}
+
+fn field_for(entity: Entity, header: &str) -> Option<&'static str> {
+    best_field(entity, header).map(|b| b.0)
 }
 
 /// Score d'une feuille pour une entité : mots du nom de feuille et colonnes reconnues.
@@ -61,14 +69,25 @@ pub fn propose(sheet: &Sheet) -> Option<ColumnMapping> {
     let entity = Entity::ALL
         .into_iter()
         .max_by_key(|e| (score(*e, sheet), std::cmp::Reverse(*e)))?;
-    let mut used = std::collections::BTreeSet::new();
-    let columns: Vec<Option<String>> = sheet
+    // Chaque champ va à la colonne qui lui correspond le mieux (« club_id_Mireva » l'emporte sur « club_Osiris_source »).
+    let scored: Vec<Option<(&'static str, usize)>> = sheet
         .headers
         .iter()
-        .map(|h| {
-            field_for(entity, h)
-                .filter(|k| used.insert(*k))
-                .map(String::from)
+        .map(|h| best_field(entity, h))
+        .collect();
+    let columns: Vec<Option<String>> = scored
+        .iter()
+        .enumerate()
+        .map(|(i, sc)| {
+            sc.and_then(|(k, score)| {
+                let better_elsewhere = scored.iter().enumerate().any(|(j, o)| {
+                    j != i
+                        && o.is_some_and(|(k2, s2)| {
+                            k2 == k && (s2 > score || (s2 == score && j < i))
+                        })
+                });
+                (!better_elsewhere).then(|| k.to_string())
+            })
         })
         .collect();
     let id_key = entity.fields()[0].key;

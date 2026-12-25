@@ -1,0 +1,366 @@
+//! Création du monde : clubs fournis + clubs générés pour combler la pyramide ; effectifs fournis +
+//! joueurs générés pour compléter (jamais à la place d'un joueur fourni). Tout ce qui est généré est marqué.
+
+use crate::model::*;
+use crate::names;
+use crate::params;
+use fws_rng::{Stream, WorldSeed};
+use fws_rules::Pyramid;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct InitClub {
+    pub uid: String,
+    pub name: Option<String>,
+    pub division: String,
+    pub group: String,
+    pub city: Option<String>,
+    pub stadium: Option<String>,
+    pub capacity: Option<u32>,
+    pub colors: Option<String>,
+    pub coach: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct InitPlayer {
+    pub uid: String,
+    pub name: String,
+    pub birth: Option<String>,
+    pub nationality: Option<String>,
+    pub pos: Option<String>,
+    pub club_uid: Option<String>,
+    pub gen: Option<u8>,
+    pub potential: Option<u8>,
+    /// vitesse, tir, passes, dribbles, défense, physique
+    pub attrs: Option<[u8; 6]>,
+}
+
+pub const CONTROLLED: [&str; 5] = ["Impérial", "Immortal", "Origin", "Valiant", "Paradise"];
+pub const CAREERS: [&str; 3] = ["Alexandre Genestet", "Dmitri Genestet", "Laurent Genestet"];
+
+fn level_of(p: &Pyramid, div: &str) -> u8 {
+    p.division(div).map(|d| d.level).unwrap_or(9)
+}
+
+fn gen_attrs(s: &mut Stream, pos: Pos, target: i32) -> [u8; 6] {
+    let w = params::gen_weights(pos);
+    let mut a = [0u8; 6];
+    for i in 0..6 {
+        let spread = s.below(25) as i32 - 12;
+        let bias = if w[i] >= 25 {
+            6
+        } else if w[i] == 0 {
+            -12
+        } else {
+            0
+        };
+        a[i] = (target + spread + bias).clamp(15, 95) as u8;
+    }
+    a
+}
+
+pub fn generated_player(
+    s: &mut Stream,
+    uid: String,
+    pos: Pos,
+    level_gen: i32,
+    year: i32,
+    club: Option<ClubIdx>,
+    young: bool,
+) -> Player {
+    let age = if young {
+        16 + s.below(3) as i32
+    } else {
+        18 + s.below(16) as i32
+    };
+    let target = level_gen + s.below(13) as i32
+        - 6
+        - if young { 10 } else { 0 }
+        - if age > 31 { (age - 31) * 2 } else { 0 };
+    let mut p = Player {
+        uid,
+        name: names::person(s),
+        birth: (year - age, 1 + s.below(12) as u8, 1 + s.below(28) as u8),
+        nationality: "Miréva".into(),
+        pos,
+        attrs: gen_attrs(s, pos, target),
+        potential: 0,
+        club,
+        contract_end_year: year + 1 + s.below(4) as i32,
+        wage: 0,
+        form: 0,
+        morale: 10,
+        fatigue: 0,
+        injured_until: 0,
+        suspended: 0,
+        provenance: Provenance::Generated,
+        retired: false,
+        stats: SeasonStats::default(),
+        career_goals: 0,
+        career_apps: 0,
+        edited: false,
+    };
+    let g = p.gen() as i32;
+    // Talents exceptionnels rares (§32) : 1 sur 200 environ.
+    let jump = if s.below(200) == 0 {
+        15 + s.below(10) as i32
+    } else {
+        s.below(12) as i32
+    };
+    p.potential = (g + if age < 23 {
+        4 + jump
+    } else {
+        s.below(3) as i32
+    })
+    .clamp(g, 95) as u8;
+    p
+}
+
+pub fn wage_for(gen: u8, level: u8) -> i64 {
+    let g = gen as f64;
+    let base = ((g - 35.0).max(1.0) / 9.0).exp() * 800.0 * 100.0;
+    (base * [0.0, 1.6, 1.0, 0.7, 0.5, 0.35, 0.25, 0.18, 0.12, 0.1][level as usize]) as i64
+}
+
+/// Répartition du poste pour un effectif de 25 : 3 G, 8 défenseurs, 8 milieux, 6 attaquants.
+const SQUAD_POS: [Pos; 25] = [
+    Pos::G,
+    Pos::G,
+    Pos::G,
+    Pos::DC,
+    Pos::DC,
+    Pos::DC,
+    Pos::DC,
+    Pos::DD,
+    Pos::DD,
+    Pos::DG,
+    Pos::DG,
+    Pos::MDC,
+    Pos::MDC,
+    Pos::MC,
+    Pos::MC,
+    Pos::MC,
+    Pos::MOC,
+    Pos::MOC,
+    Pos::MC,
+    Pos::AD,
+    Pos::AG,
+    Pos::AD,
+    Pos::AG,
+    Pos::BU,
+    Pos::BU,
+];
+
+pub struct Built {
+    pub clubs: Vec<Club>,
+    pub players: Vec<Player>,
+    pub unattached_official: usize,
+    pub missing_controlled: Vec<String>,
+}
+
+pub fn build(
+    seed: u64,
+    pyramid: &Pyramid,
+    init_clubs: &[InitClub],
+    init_players: &[InitPlayer],
+    year: i32,
+) -> Built {
+    let mut s = WorldSeed(seed).stream("generation/world");
+    let mut clubs: Vec<Club> = vec![];
+    for d in &pyramid.divisions {
+        for g in &d.groups {
+            let given: Vec<&InitClub> = init_clubs
+                .iter()
+                .filter(|c| c.division == d.id && c.group == g.letter)
+                .collect();
+            for i in 0..g.size as usize {
+                let lvl = d.level;
+                let (uid, name, city, stadium, capacity, colors, coach, prov) = match given.get(i) {
+                    Some(c) => {
+                        let city = c.city.clone().unwrap_or_else(|| names::city(&mut s));
+                        (
+                            c.uid.clone(),
+                            c.name.clone().unwrap_or_else(|| format!("Club {}", c.uid)),
+                            city.clone(),
+                            c.stadium
+                                .clone()
+                                .unwrap_or_else(|| format!("Stade de {city}")),
+                            c.capacity.unwrap_or(params::generated_capacity(lvl)),
+                            c.colors.clone().unwrap_or_else(|| names::colors(&mut s)),
+                            c.coach.clone(),
+                            Provenance::Official,
+                        )
+                    }
+                    None => {
+                        let city = names::city(&mut s);
+                        let cap = params::generated_capacity(lvl) / 2
+                            + s.below(params::generated_capacity(lvl) as u64) as u32;
+                        (
+                            format!("GEN-{}-{}-{:02}", d.id, g.letter, i + 1),
+                            names::club_name(&mut s, &city),
+                            city.clone(),
+                            format!("Stade de {city}"),
+                            cap,
+                            names::colors(&mut s),
+                            None,
+                            Provenance::Generated,
+                        )
+                    }
+                };
+                let rep = (100 - lvl as i32 * 9 + s.below(10) as i32).clamp(5, 99) as u8;
+                let controlled = CONTROLLED.iter().any(|n| {
+                    fws_rules::pyramid::normalize(n) == fws_rules::pyramid::normalize(&name)
+                });
+                clubs.push(Club {
+                    uid,
+                    name,
+                    division: d.id.clone(),
+                    group: g.letter.clone(),
+                    city,
+                    stadium,
+                    capacity,
+                    colors,
+                    reputation: rep,
+                    balance: params::tv_monthly(lvl) * 8,
+                    controlled,
+                    coach: Coach {
+                        name: coach.clone().unwrap_or_else(|| names::person(&mut s)),
+                        quality: (params::generated_level_gen(lvl) + s.below(15) as i32 - 5)
+                            .clamp(20, 95) as u8,
+                        provenance: if coach.is_some() {
+                            Provenance::Official
+                        } else {
+                            Provenance::Generated
+                        },
+                    },
+                    provenance: prov,
+                    points_penalty: 0,
+                    transfer_ban_until: 0,
+                });
+            }
+        }
+    }
+    let missing_controlled = CONTROLLED
+        .iter()
+        .filter(|n| {
+            !clubs.iter().any(|c| {
+                c.controlled
+                    && fws_rules::pyramid::normalize(&c.name) == fws_rules::pyramid::normalize(n)
+            })
+        })
+        .map(|s| s.to_string())
+        .collect();
+
+    let mut players: Vec<Player> = vec![];
+    let mut unattached = 0;
+    for ip in init_players {
+        let Some(ci) = ip
+            .club_uid
+            .as_ref()
+            .and_then(|u| clubs.iter().position(|c| &c.uid == u))
+        else {
+            unattached += 1;
+            continue;
+        };
+        let pos = ip.pos.as_deref().and_then(Pos::parse).unwrap_or(Pos::MC);
+        let birth = ip
+            .birth
+            .as_deref()
+            .and_then(|b| {
+                let v: Vec<i32> = b.split('-').filter_map(|x| x.parse().ok()).collect();
+                (v.len() == 3).then(|| (v[0], v[1] as u8, v[2] as u8))
+            })
+            .unwrap_or((year - 25, 1, 1));
+        let lvl = level_of(pyramid, &clubs[ci].division);
+        let attrs = ip
+            .attrs
+            .unwrap_or_else(|| gen_attrs(&mut s, pos, ip.gen.unwrap_or(60) as i32));
+        let mut p = Player {
+            uid: ip.uid.clone(),
+            name: ip.name.clone(),
+            birth,
+            nationality: ip.nationality.clone().unwrap_or_default(),
+            pos,
+            attrs,
+            potential: 0,
+            club: Some(ci),
+            contract_end_year: year + 1 + s.below(4) as i32,
+            wage: 0,
+            form: 0,
+            morale: 10,
+            fatigue: 0,
+            injured_until: 0,
+            suspended: 0,
+            provenance: Provenance::Official,
+            retired: false,
+            stats: Default::default(),
+            career_goals: 0,
+            career_apps: 0,
+            edited: false,
+        };
+        p.potential = ip.potential.unwrap_or(p.gen()).max(p.gen());
+        p.wage = wage_for(p.gen(), lvl);
+        players.push(p);
+    }
+    // Compléter chaque effectif jusqu'à 25 selon les besoins de poste.
+    for ci in 0..clubs.len() {
+        let lvl = level_of(pyramid, &clubs[ci].division);
+        let mut have: Vec<Pos> = players
+            .iter()
+            .filter(|p| p.club == Some(ci))
+            .map(|p| p.pos)
+            .collect();
+        let mut n = 0;
+        for pos in SQUAD_POS {
+            if let Some(k) = have.iter().position(|&h| h.line() == pos.line()) {
+                have.remove(k);
+                continue;
+            }
+            if players.iter().filter(|p| p.club == Some(ci)).count() >= params::SQUAD_SIZE {
+                break;
+            }
+            n += 1;
+            let mut p = generated_player(
+                &mut s,
+                format!("GENP-{}-{n:02}", clubs[ci].uid),
+                pos,
+                params::generated_level_gen(lvl),
+                year,
+                Some(ci),
+                false,
+            );
+            p.wage = wage_for(p.gen(), lvl);
+            players.push(p);
+        }
+    }
+    // Carrières individuelles (§26) : créées si absentes des données, comme jeunes de l'académie d'Impérial.
+    let imperial = clubs
+        .iter()
+        .position(|c| c.controlled && fws_rules::pyramid::normalize(&c.name) == "imperial")
+        .unwrap_or(0);
+    for (k, name) in CAREERS.iter().enumerate() {
+        if players.iter().any(|p| p.name == *name) {
+            continue;
+        }
+        let pos = [Pos::MOC, Pos::DC, Pos::BU][k];
+        let mut p = generated_player(
+            &mut s,
+            format!("CAREER-{}", k + 1),
+            pos,
+            66,
+            year,
+            Some(imperial),
+            true,
+        );
+        p.name = name.to_string();
+        p.potential = p.potential.max(85);
+        p.wage = wage_for(p.gen(), 1);
+        players.push(p);
+    }
+    Built {
+        clubs,
+        players,
+        unattached_official: unattached,
+        missing_controlled,
+    }
+}

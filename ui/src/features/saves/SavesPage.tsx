@@ -50,7 +50,7 @@ export function SavesPage({ world, onChange }: Props) {
   };
 
   return (
-    <div className="grid">
+    <>
       <section className="card">
         <h1>Sauvegardes</h1>
         <p className="lead">Monde ouvert : <strong>{world.name}</strong>.</p>
@@ -95,6 +95,6 @@ export function SavesPage({ world, onChange }: Props) {
       )}
 
       <section className="card wide"><p className="snap-meta mono">Dossier : {data?.folder ?? "—"}</p></section>
-    </div>
+    </>
   );
 }

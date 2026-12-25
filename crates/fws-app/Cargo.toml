@@ -18,5 +18,10 @@ fws-core.workspace = true
 fws-store.workspace = true
 fws-import.workspace = true
 fws-rules.workspace = true
+fws-sim.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[features]
+# Activée par `cargo tauri build` ; à passer explicitement avec `cargo build --features custom-protocol`.
+custom-protocol = ["tauri/custom-protocol"]

@@ -1,0 +1,326 @@
+use fws_core::WorldDay;
+use serde::{Deserialize, Serialize};
+
+pub type ClubIdx = usize;
+pub type PlayerIdx = usize;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Pos {
+    G,
+    DD,
+    DC,
+    DG,
+    MDC,
+    MC,
+    MOC,
+    AD,
+    AG,
+    BU,
+}
+
+impl Pos {
+    pub const ALL: [Pos; 10] = [
+        Pos::G,
+        Pos::DD,
+        Pos::DC,
+        Pos::DG,
+        Pos::MDC,
+        Pos::MC,
+        Pos::MOC,
+        Pos::AD,
+        Pos::AG,
+        Pos::BU,
+    ];
+    pub fn parse(s: &str) -> Option<Pos> {
+        Some(match s.trim().to_uppercase().as_str() {
+            "G" | "GB" | "GK" => Pos::G,
+            "DD" => Pos::DD,
+            "DC" => Pos::DC,
+            "DG" => Pos::DG,
+            "MDC" => Pos::MDC,
+            "MC" => Pos::MC,
+            "MOC" => Pos::MOC,
+            "AD" | "MD" => Pos::AD,
+            "AG" | "MG" => Pos::AG,
+            "BU" | "AT" | "ATT" | "ST" => Pos::BU,
+            _ => return None,
+        })
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Pos::G => "G",
+            Pos::DD => "DD",
+            Pos::DC => "DC",
+            Pos::DG => "DG",
+            Pos::MDC => "MDC",
+            Pos::MC => "MC",
+            Pos::MOC => "MOC",
+            Pos::AD => "AD",
+            Pos::AG => "AG",
+            Pos::BU => "BU",
+        }
+    }
+    pub fn line(self) -> u8 {
+        match self {
+            Pos::G => 0,
+            Pos::DD | Pos::DC | Pos::DG => 1,
+            Pos::MDC | Pos::MC | Pos::MOC => 2,
+            _ => 3,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Provenance {
+    Official,
+    Generated,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Coach {
+    pub name: String,
+    /// 1–99, provisoire.
+    pub quality: u8,
+    pub provenance: Provenance,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Club {
+    pub uid: String,
+    pub name: String,
+    pub division: String,
+    pub group: String,
+    pub city: String,
+    pub stadium: String,
+    pub capacity: u32,
+    pub colors: String,
+    pub reputation: u8,
+    /// Solde en centimes ; peut être négatif (§55).
+    pub balance: i64,
+    pub controlled: bool,
+    pub coach: Coach,
+    pub provenance: Provenance,
+    /// Points retirés par la MFA pour la saison en cours.
+    pub points_penalty: i32,
+    pub transfer_ban_until: i64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SeasonStats {
+    pub apps: u16,
+    pub goals: u16,
+    pub assists: u16,
+    pub yellows: u16,
+    pub reds: u16,
+    pub rating_sum: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Player {
+    pub uid: String,
+    pub name: String,
+    pub birth: (i32, u8, u8),
+    pub nationality: String,
+    pub pos: Pos,
+    /// vitesse, tir, passes, dribbles, défense, physique (1–99).
+    pub attrs: [u8; 6],
+    pub potential: u8,
+    pub club: Option<ClubIdx>,
+    pub contract_end_year: i32,
+    /// Salaire hebdomadaire en centimes.
+    pub wage: i64,
+    pub form: i8,
+    pub morale: i8,
+    pub fatigue: u8,
+    pub injured_until: i64,
+    pub suspended: u8,
+    pub provenance: Provenance,
+    pub retired: bool,
+    pub stats: SeasonStats,
+    pub career_goals: u32,
+    pub career_apps: u32,
+    /// GEN fixé à la main par l'EFL Manager : jamais écrasé par la progression (§28).
+    pub edited: bool,
+}
+
+impl Player {
+    pub fn gen(&self) -> u8 {
+        let w = crate::params::gen_weights(self.pos);
+        let s: u32 = self.attrs.iter().zip(w).map(|(a, w)| *a as u32 * w).sum();
+        ((s + 50) / 100).clamp(1, 99) as u8
+    }
+    pub fn age(&self, day: WorldDay) -> i32 {
+        let d = day.to_civil();
+        let mut a = d.year - self.birth.0;
+        if (d.month, d.day) < (self.birth.1, self.birth.2) {
+            a -= 1;
+        }
+        a
+    }
+    /// Valeur marchande provisoire, en centimes.
+    pub fn value(&self, day: WorldDay, season_year: i32) -> i64 {
+        let g = self.gen() as f64;
+        let age = self.age(day) as f64;
+        let pot = self.potential as f64;
+        let base = ((g - 40.0).max(0.0) / 10.0).exp() * 40_000.0;
+        let youth = if age < 24.0 {
+            1.0 + (pot - g).max(0.0) / 25.0
+        } else {
+            1.0
+        };
+        let old = if age > 29.0 {
+            (1.0 - (age - 29.0) * 0.12).max(0.15)
+        } else {
+            1.0
+        };
+        let contract =
+            ((self.contract_end_year - season_year).clamp(0, 5) as f64 * 0.12 + 0.5).min(1.0);
+        (base * youth * old * contract * 100.0) as i64
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Competition {
+    League {
+        division: String,
+        group: String,
+        round: u16,
+    },
+    Cup {
+        round: u8,
+        leg: u8,
+    },
+    Playoff {
+        label: String,
+        leg: u8,
+    },
+    Friendly,
+}
+
+impl Competition {
+    pub fn label(&self, names: &dyn Fn(&str) -> String) -> String {
+        match self {
+            Competition::League {
+                division,
+                group,
+                round,
+            } => format!("{} {} · J{}", names(division), group, round),
+            Competition::Cup { round, leg } => {
+                if *round == 9 {
+                    "Coupe de Miréva · finale".into()
+                } else {
+                    format!(
+                        "Coupe de Miréva · tour {round} ({})",
+                        if *leg == 1 { "aller" } else { "retour" }
+                    )
+                }
+            }
+            Competition::Playoff { label, leg } => format!(
+                "Barrage {label} ({})",
+                if *leg == 1 { "aller" } else { "retour" }
+            ),
+            Competition::Friendly => "Match amical".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Fixture {
+    pub id: u32,
+    pub day: i64,
+    pub comp: Competition,
+    pub home: ClubIdx,
+    pub away: ClubIdx,
+    pub result: Option<MatchResult>,
+    /// Pour les confrontations aller-retour : identifiant de l'autre match.
+    pub tie_with: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MatchResult {
+    pub hg: u8,
+    pub ag: u8,
+    /// Tirs au but éventuels (domicile, extérieur).
+    pub pens: Option<(u8, u8)>,
+    pub extra_time: bool,
+    pub stats: MatchStats,
+    pub events: Vec<MatchEvent>,
+    pub attendance: u32,
+    pub weather: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct MatchStats {
+    pub possession_home: u8,
+    pub shots: (u8, u8),
+    pub on_target: (u8, u8),
+    pub corners: (u8, u8),
+    pub fouls: (u8, u8),
+    pub offsides: (u8, u8),
+    pub saves: (u8, u8),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MatchEvent {
+    pub minute: u8,
+    /// goal, shot, save, miss, yellow, red, injury, sub, offside, pen_scored, pen_missed
+    pub kind: String,
+    pub home_side: bool,
+    pub player: Option<PlayerIdx>,
+    pub other: Option<PlayerIdx>,
+    /// Position du ballon pour la 2D, 0–100 dans la longueur (vers le but adverse) et la largeur.
+    pub x: u8,
+    pub y: u8,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct StandingRow {
+    pub club: ClubIdx,
+    pub played: u16,
+    pub won: u16,
+    pub drawn: u16,
+    pub lost: u16,
+    pub gf: u16,
+    pub ga: u16,
+    pub points: i32,
+    pub fair_play: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct News {
+    pub day: i64,
+    pub category: String,
+    pub title: String,
+    pub body: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Transfer {
+    pub day: i64,
+    pub player: PlayerIdx,
+    pub from: Option<ClubIdx>,
+    pub to: ClubIdx,
+    pub fee: i64,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LedgerEntry {
+    pub day: i64,
+    pub club: ClubIdx,
+    pub amount: i64,
+    pub kind: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SeasonArchive {
+    pub season: i32,
+    pub champions: Vec<(String, String, String)>,
+    pub cup_winner: Option<String>,
+    pub top_scorer: Option<(String, String, u16)>,
+    pub tables: Vec<(String, String, Vec<(String, StandingRow)>)>,
+    pub movements: Vec<(String, String, String, String)>,
+}

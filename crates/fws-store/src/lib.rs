@@ -10,6 +10,7 @@ mod contracts;
 pub mod import;
 mod migrate;
 pub mod saves;
+pub mod sim;
 mod world;
 
 pub use import::{official_readiness_from, Conflict, GroupFill, ImportOptions, ImportOutcome};

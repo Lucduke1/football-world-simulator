@@ -10,3 +10,11 @@
 | 2026-12-25 | Le dossier annonce 30 groupes, son tableau en donne 31 | Le logiciel suit le tableau (31) | Confirmation de l'utilisateur attendue (AMENDEMENTS.md) |
 | 2026-12-25 | Une cellule de fichier texte sur plusieurs lignes n'est pas prise en charge | Rare dans les exports Excel | À traiter si un fichier réel le demande |
 | 2026-12-25 | Le départage à l'intérieur d'un groupe (D-02) n'est pas défini | Le passage de saison reçoit des classements déjà établis | À trancher avant V0.11 |
+
+## V0.4
+- Paramètres économiques et de progression PROVISOIRES (crates/fws-sim/src/params.rs), à valider.
+- Départage en groupe provisoire (D-02 ouverte). Dossier : « 30 groupes » contre 31 dans le tableau (le code suit le tableau).
+- 5 407 joueurs du fichier sans club de Miréva : non placés.
+- État de simulation stocké en JSON (sim_state) : dette technique, à normaliser.
+- Tactique fixe 4-4-2 ; pas de clauses, primes, agents, rumeurs ; pas de compétitions européennes, internationales ni jeunes.
+- Le bandeau du dernier compte rendu reste affiché jusqu'à la prochaine avance.

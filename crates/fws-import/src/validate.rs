@@ -482,7 +482,7 @@ fn analyse_sheet(
                     club_id: club_ref(ctx),
                     gen_raw: get("gen_raw"),
                     potential_raw: get("potential_raw"),
-                    attributes_raw: get("attributes_raw"),
+                    attributes_raw: six_attributes(&get),
                     portrait_file: get("portrait_file"),
                     notes: get("notes"),
                 });
@@ -589,6 +589,31 @@ fn analyse_sheet(
             );
         }
         _ => {}
+    }
+}
+
+/// Les 6 attributs fournis en colonnes séparées sont conservés ensemble, tels quels, « nom=valeur » ;
+/// à défaut, la colonne d'attributs en texte libre.
+fn six_attributes(get: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    let keys = [
+        "attr_speed",
+        "attr_shooting",
+        "attr_passing",
+        "attr_dribbling",
+        "attr_defending",
+        "attr_physical",
+    ];
+    let vals: Vec<Option<String>> = keys.iter().map(|k| get(k)).collect();
+    if vals.iter().any(Option::is_some) {
+        Some(
+            keys.iter()
+                .zip(vals)
+                .map(|(k, v)| format!("{}={}", &k[5..], v.unwrap_or_default()))
+                .collect::<Vec<_>>()
+                .join(";"),
+        )
+    } else {
+        get("attributes_raw")
     }
 }
 
