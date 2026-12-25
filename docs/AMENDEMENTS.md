@@ -24,18 +24,21 @@ Décision de l'utilisateur :
 4. Le centre est généré à la création du monde pour les 512 clubs, avec un effectif initial dans chaque équipe.
 5. Le jeu de 3 jeunes par saison ajoutés à l'équipe première (V0.4 à V0.7) est remplacé par ce système.
 
-Points à décider avant le développement (rien n'est fixé sans accord) :
+Décisions de l'utilisateur (2026-12-25) :
 
-- D-38 : niveau des jeunes (GEN et potentiel) selon la division du club et la qualité du centre ;
-- D-39 : taille initiale des équipes U19 et U17 ;
-- D-40 : passage en équipe première (choix du président, contrat professionnel, âge maximal au centre) et devenir d'un joueur de plus de 19 ans non promu ;
-- D-41 : les U19 et U17 jouent-ils des matchs (championnats ou coupes de jeunes), ou progressent-ils seulement à l'entraînement ;
-- D-42 : qualité du centre de formation (note, investissement, lien avec le personnel du club).
+- D-38 : le niveau des jeunes dépend **à la fois** de la division du club et de la qualité de son centre.
+- D-39 : **10 joueurs** par équipe (U19 et U17) à la création du monde.
+- D-40 : **le club choisit** qui passe en équipe première ; un joueur non retenu à la fin de son parcours au centre devient **agent libre**.
+- D-41 : les U19 et U17 jouent des **matchs « artificiels »** : ni résultats ni calendrier enregistrés, seulement les statistiques des joueurs
+  (matchs, buts, passes décisives, note moyenne, clean sheets).
+- D-42 : chaque centre a une **note de qualité**, qui peut évoluer (investissement, personnel du club).
+
+Restent à préciser au développement, avec l'utilisateur : barème exact niveau/qualité, coût et effet de l'investissement.
 
 ## Points ouverts
 
-- Pyramide : le fichier « Miréva - Osiris » (mission du 2026-12-25) place 8 groupes en National III et 4 en Régional III ;
-  le dossier de transmission et le logiciel placent 4 groupes en National III et 8 en Régional III. Total identique (512 clubs) ; à trancher par l'utilisateur.
+- (résolu le 2026-12-25) Pyramide : l'utilisateur garde la répartition du dossier : 4 groupes en National III, 8 en Régional III.
+  Le fichier « Miréva - Osiris » a été régénéré selon cette répartition.
 
 
 Le dossier indique « 30 groupes » dans sa ligne de total, alors que son tableau détaillé en donne 31
