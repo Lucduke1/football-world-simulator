@@ -15,6 +15,7 @@ Demandes de l'utilisateur du 2026-12-25. Rien n'est commencé : il les préciser
 8. Pouvoir rembourser une plus large part de la dette certaines années.
 9. Ajouter la SuperCoupe de l'UEFA.
 10. Rendre très rares les joueurs à 85 de GEN ou plus parmi les agents libres.
+11. Baisser de 2, voire 3 points le niveau général (GEN) de tous les joueurs absents de la base de données de l'utilisateur. Ses mots : « fait -2 voir -3 pour tout les autres joueurs qui ne seront pas inclus dans la BDD en général ».
 
 ## Clubs de Miréva en Europe
 Règle confirmée par l'utilisateur le 2026-12-25, pour toutes les saisons : 3 clubs en Ligue des Champions, 2 en Europa League, 1 en Conférence League. Elle remplace la répartition actuelle du jeu (2 / 3 / 1).
@@ -24,6 +25,9 @@ Engagés fournis pour la première saison (2027/2028) :
 - Europa League (2) : Paradise, Origin.
 - Conférence League (1) : Excelsior.
 - SuperCoupe de l'UEFA 2027/2028 : Valiant contre Bayern Munich.
+
+## Points à confirmer avec l'utilisateur
+- Baisse de 2 à 3 points : les joueurs de son fichier « Reste du monde - Osiris » comptent-ils comme inclus dans la base (donc non baissés) ? Lecture retenue par défaut : oui, seuls les joueurs générés par le jeu baissent.
 
 ## À venir de sa part
 La base de données de la King's League. Ensuite viendra « une des dernières versions du jeu ».
