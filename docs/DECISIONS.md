@@ -13,9 +13,11 @@ Registre complet des 34 décisions : audit de conception, section « Registre de
 | D-21 | Fortune des propriétaires illimitée mais chaque injection tracée ; indicateur d'équilibre |
 | D-23 | Corbeille de 30 jours pour l'état quitté lors d'un chargement de point de restauration |
 | D-28 | Données officielles exigées pour les divisions 1 à 4 ; divisions 5 à 9 générées et marquées |
+| D-32 | Archives : tout est conservé, sans limite de durée ni réduction de détail |
+| D-33 | Corrections historiques : MFA seule, tracées (ancienne valeur visible, raison obligatoire), recalcul des agrégats concernés |
 | D-31 | PC de référence : Ryzen 5 7600X, 32 Go DDR5 6000, SSD NVMe ; budgets à fixer après mesures |
 
-Ouvertes : D-02 à D-06, D-08, D-10 à D-18, D-20, D-22, D-24 à D-27, D-29, D-30, D-32 à D-34.
+Ouvertes : D-02 à D-06, D-08, D-10 à D-18, D-20, D-22, D-24 à D-27, D-29, D-30, D-34.
 
 ## Décisions techniques locales (réversibles, documentées)
 
@@ -28,3 +30,9 @@ Ouvertes : D-02 à D-06, D-08, D-10 à D-18, D-20, D-22, D-24 à D-27, D-29, D-3
 | 2026-12-25 | Le monde officiel n'est pas créable avant l'import validé (V0.3) | §8, §121 |
 | 2026-12-25 | `fws-app` exclu des `default-members` Cargo | Les tests du noyau tournent partout sans dépendances graphiques |
 | 2026-12-25 | Installateur NSIS par utilisateur, WebView2 embarqué en amorçage | Installation sans droits administrateur |
+| 2026-12-25 | 5 sauvegardes automatiques conservées | Le cahier n'en fixe pas le nombre ; réglable plus tard |
+| 2026-12-25 | Sauvegardes dans `<monde>.saves/{auto,restore,trash}`, une copie SQLite + un manifeste JSON avec SHA-256 | Vérification d'intégrité sans ouvrir le monde (§120) |
+| 2026-12-25 | La corbeille est purgée à l'ouverture d'un monde, sur l'horloge réelle | D-23 ; le moteur n'utilise jamais l'horloge réelle |
+| 2026-12-25 | Charger une sauvegarde d'une autre provenance (ex. bac à sable vers monde principal) est refusé | §98 |
+| 2026-12-25 | Priorité par défaut des événements : 100 ; les valeurs par type seront fixées avec leurs modules | §119 |
+| 2026-12-25 | Vite 8 et @vitejs/plugin-react 6 | Corrige les vulnérabilités signalées par `npm audit` (outils de développement uniquement) |

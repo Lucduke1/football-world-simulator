@@ -7,3 +7,4 @@ description = "Socle : identifiants, dates de monde, monnaie, provenance."
 
 [dependencies]
 serde.workspace = true
+thiserror.workspace = true

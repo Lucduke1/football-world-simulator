@@ -3,7 +3,7 @@
 Simulation et gestion d'un univers footballistique complet, à partir du 1er juillet 2027.
 Application de bureau Windows, entièrement hors ligne.
 
-**État : version 0.1 (socle technique).** Aucune règle de jeu n'est encore présente : voir `docs/ROADMAP.md`.
+**État : version 0.2 (socle technique et sauvegardes).** Aucune règle de jeu n'est encore présente : voir `docs/ROADMAP.md`.
 
 ## Prérequis sous Windows
 
@@ -20,9 +20,9 @@ Application de bureau Windows, entièrement hors ligne.
 Depuis le dossier du projet, dans PowerShell :
 
 ```powershell
-cd ui; npm install; cd ..
+cd ui; npm.cmd install; cd ..   # npm.cmd : contourne le blocage des scripts PowerShell
 
-cargo test                                   # tests du noyau (22 tests en V0.1)
+cargo test                                   # tests du noyau (43 tests en V0.2)
 cargo run -p fws-cli --release -- rng-check  # banc d'essai : reproductibilité
 
 cd crates/fws-app
@@ -32,7 +32,8 @@ cargo tauri build                            # installateur : target/release/bun
 
 ## Où sont les données
 
-- Mondes : `%APPDATA%\fr.genestet.footballworldsimulator\Mondes\*.fws`
+- Mondes : `%APPDATA%\fr.genestet.footballworldsimulator\Mondes\*.fws` (sauvegardes dans `<nom>.saves\`)
+- Bacs à sable : `%APPDATA%\fr.genestet.footballworldsimulator\Bacs a sable\*.fws`
 - Journal technique : `%LOCALAPPDATA%\fr.genestet.footballworldsimulator\logs\journal-technique.log`
 
 Ces dossiers sont hors du dossier d'installation : une mise à jour ou une désinstallation ne les touche pas.
@@ -42,3 +43,12 @@ Ces dossiers sont hors du dossier d'installation : une mise à jour ou une dési
 `CLAUDE.md` (consignes de reprise) · `docs/SPECIFICATIONS.md` (cahier des charges V1.1, source unique) ·
 `docs/ARCHITECTURE.md` · `docs/DECISIONS.md` · `docs/DATABASE.md` · `docs/ROADMAP.md` · `docs/PROGRESS.md` ·
 `docs/TESTING.md` · `docs/PERFORMANCE.md` · `docs/KNOWN_ISSUES.md` · `docs/CHANGELOG.md` · `docs/HANDOVER.md`
+
+## Recevoir une nouvelle version
+
+Chaque version arrive sous forme d'un fichier `fws-vX.Y.bundle` dans le dossier du projet :
+
+```powershell
+git pull .\fws-v0.2.bundle master
+cd ui; npm.cmd install; cd ..
+```

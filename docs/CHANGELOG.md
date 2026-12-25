@@ -1,5 +1,22 @@
 # Journal des versions
 
+## 0.2.0 — 2026-12-25 (développée et testée sous Linux ; non encore livrée sous Windows)
+
+- Contrats d'interface figés : événements (clé d'idempotence, priorité, ordre déterministe), calendrier,
+  règlements versionnés avec dates d'effet (MFA seule, sans chevauchement, non modifiables), corrections
+  historiques (D-33 : MFA seule, raison obligatoire, ancienne valeur conservée, agrégats à recalculer).
+- Schéma v2 (migration 0002), montée automatique des fichiers v1 sur copie vérifiée.
+- Sauvegardes : instantanés vérifiés par empreinte SHA-256, points de restauration, sauvegardes automatiques
+  (5 conservées, déclenchées par la progression du temps à partir de la V0.15), corbeille de 30 jours (D-23),
+  bac à sable isolé qui ne peut jamais remplacer le monde principal.
+- Une sauvegarde n'est jamais créée à partir d'un monde corrompu ; une sauvegarde corrompue est refusée au chargement.
+- Écran « Sauvegardes » dans l'application ; les bacs à sable apparaissent dans la liste des mondes.
+- Journal : horodatage ISO 8601 lisible.
+- Test de coupure réelle : processus tué en pleine écriture, cinq fois.
+- Interface : Vite 8 et plugin React 6 ; `npm audit` : 0 vulnérabilité.
+- Corrigé : après une purge, une nouvelle sauvegarde automatique créée dans la même seconde pouvait
+  réutiliser l'identifiant d'une sauvegarde supprimée et être effacée aussitôt.
+
 ## 0.1.0 — 2026-12-25 (développée, testée sous Linux ; non encore livrée sous Windows)
 
 - Socle : dates de monde (jour 0 = 2027-07-01), monnaie en centimes d'euro, provenance des mondes.

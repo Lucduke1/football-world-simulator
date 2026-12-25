@@ -14,3 +14,6 @@ fws-core.workspace = true
 fws-rng.workspace = true
 fws-store.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

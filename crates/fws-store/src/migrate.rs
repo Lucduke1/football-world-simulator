@@ -17,9 +17,18 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
     up: include_str!("migrations/0001_up.sql"),
     down: Some(include_str!("migrations/0001_down.sql")),
     down_loses: Some("SELECT (SELECT count(*) FROM world) + (SELECT count(*) FROM world_event)"),
+}, Migration {
+    version: 2,
+    up: include_str!("migrations/0002_up.sql"),
+    down: Some(include_str!("migrations/0002_down.sql")),
+    down_loses: Some(
+        "SELECT (SELECT count(*) FROM ruleset_version) + (SELECT count(*) FROM calendar_entry) \
+         + (SELECT count(*) FROM history_correction) \
+         + (SELECT count(*) FROM world_event WHERE priority <> 100 OR entity_uid <> '')",
+    ),
 }];
 
-pub const LATEST_SCHEMA: u32 = 1;
+pub const LATEST_SCHEMA: u32 = 2;
 
 pub(crate) fn version(conn: &Connection) -> Result<u32> {
     Ok(conn.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))?)

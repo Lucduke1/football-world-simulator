@@ -25,6 +25,10 @@ fn days_from_civil(y: i32, m: u8, d: u8) -> i64 {
     era * 146097 + doe - 719468
 }
 
+pub(crate) fn civil_from_unix_days(z: i64) -> CivilDate {
+    civil_from_days(z)
+}
+
 fn civil_from_days(z: i64) -> CivilDate {
     let z = z + 719468;
     let era = if z >= 0 { z } else { z - 146096 } / 146097;

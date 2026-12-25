@@ -99,6 +99,32 @@ fn run(args: &[String]) -> Result<(), String> {
             );
             Ok(())
         }
+        // Commande de test (non documentée dans l'aide) : écrit des lots de 1000 événements,
+        // un lot par transaction, sans fin. Sert au test de coupure réelle (processus tué).
+        Some("stress-write") => {
+            let s = Store::open(a(1)?).map_err(err)?;
+            let mut batch = 0u64;
+            loop {
+                s.conn()
+                    .execute_batch("BEGIN IMMEDIATE")
+                    .map_err(|e| e.to_string())?;
+                for i in 0..1000u64 {
+                    s.conn()
+                        .execute(
+                            "INSERT INTO world_event (idempotency_key, world_day, kind, payload_json, engine_version) VALUES (?1, 0, 'stress', '{}', 'test')",
+                            [format!("stress/{batch}/{i}")],
+                        )
+                        .map_err(|e| e.to_string())?;
+                }
+                s.conn()
+                    .execute_batch("COMMIT")
+                    .map_err(|e| e.to_string())?;
+                batch += 1;
+                if batch == 1 {
+                    println!("premier lot écrit");
+                }
+            }
+        }
         _ => Err(USAGE.into()),
     }
 }

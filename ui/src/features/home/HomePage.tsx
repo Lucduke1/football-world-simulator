@@ -32,7 +32,7 @@ export function HomePage({ info, role, onChange }: Props) {
     <div className="grid">
       <section className="card">
         <h1>Accueil</h1>
-        <p className="lead">Version 0.1 : le socle technique. Créez ou ouvrez un monde de développement.</p>
+        <p className="lead">Version 0.2 : socle technique et sauvegardes. Créez ou ouvrez un monde de développement.</p>
         <p className="muted">Le monde officiel ne pourra être créé qu'après l'import validé de vos données (V0.3).</p>
         {msg && <p className={msg.ok ? "ok" : "error"} role="status">{msg.text}</p>}
       </section>
@@ -51,9 +51,9 @@ export function HomePage({ info, role, onChange }: Props) {
         {files.length === 0 ? <p className="muted">Aucun monde pour l'instant.</p> : (
           <ul className="list">
             {files.map((f) => (
-              <li key={f.file_name}>
-                <span className="mono">{f.file_name}</span>
-                <button className="btn" onClick={() => void run(() => api.openWorld(f.file_name), "Monde ouvert.")}>Ouvrir</button>
+              <li key={f.folder + "/" + f.file_name}>
+                <span className="mono">{f.file_name}{f.folder === "sandboxes" && <span className="tag tag-sandbox" style={{ marginLeft: 8 }}>Bac à sable</span>}</span>
+                <button className="btn" onClick={() => void run(() => api.openWorld(f.file_name, f.folder), "Monde ouvert.")}>Ouvrir</button>
               </li>
             ))}
           </ul>

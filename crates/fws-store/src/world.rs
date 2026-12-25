@@ -28,16 +28,12 @@ pub struct EditEntry {
     pub new_value: Option<String>,
 }
 
-/// Horodatage UTC sans dépendance : utilisé uniquement pour le journal, jamais par le moteur.
-fn now_utc() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    format!("unix:{secs}")
+/// Horodatage réel UTC (ISO 8601), pour le journal uniquement ; jamais utilisé par le moteur.
+pub(crate) fn now_utc() -> String {
+    fws_core::clock::iso_now()
 }
 
-const ROLES: &[&str] = &[
+pub(crate) const ROLES: &[&str] = &[
     "mfa",
     "president",
     "efl_manager",
@@ -154,11 +150,14 @@ impl Store {
         kind: &str,
         payload_json: &str,
     ) -> Result<bool> {
-        let n = self.conn.execute(
-            "INSERT OR IGNORE INTO world_event (idempotency_key, world_day, kind, payload_json, engine_version) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![key, day.0, kind, payload_json, ENGINE_VERSION],
-        ).map_err(map_busy)?;
-        Ok(n == 1)
+        self.append_envelope(&fws_core::contracts::EventEnvelope {
+            key: fws_core::contracts::EventKey(key.into()),
+            day,
+            priority: fws_core::contracts::Priority(100),
+            kind: kind.into(),
+            entity_uid: String::new(),
+            payload_json: payload_json.into(),
+        })
     }
 
     pub fn event_count(&self) -> Result<i64> {

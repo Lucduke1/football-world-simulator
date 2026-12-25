@@ -12,8 +12,18 @@ export interface WorldInfo {
   engine_version: string;
   schema_version: number;
 }
-export interface AppInfo { version: string; worlds_dir: string; log_path: string; world: WorldInfo | null }
-export interface WorldFile { file_name: string; path: string }
+export interface AppInfo { version: string; worlds_dir: string; sandboxes_dir: string; log_path: string; world: WorldInfo | null }
+export type Folder = "worlds" | "sandboxes";
+export interface WorldFile { file_name: string; folder: Folder }
+export type SnapshotKind = "auto" | "restore" | "trash";
+export interface Manifest {
+  id: string; kind: SnapshotKind; label: string; created_at_utc: string; created_unix: number;
+  world_uid: string; world_name: string; world_day: number; world_date: string; provenance: string;
+  schema_version: number; engine_version: string; sha256: string; bytes: number;
+}
+export interface SavesOverview {
+  folder: string; restore: Manifest[]; auto: Manifest[]; trash: Manifest[]; trash_days: number; autosaves_kept: number;
+}
 export interface EditEntry {
   world_day: number; actor: string; role: string; entity: string;
   entity_uid: string; field: string; old_value: string | null; new_value: string | null;
@@ -25,8 +35,13 @@ export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   listWorlds: () => invoke<WorldFile[]>("list_worlds"),
   createWorld: (name: string, seed: number) => invoke<WorldInfo>("create_world", { name, seed }),
-  openWorld: (fileName: string) => invoke<WorldInfo>("open_world", { fileName }),
+  openWorld: (fileName: string, folder: Folder) => invoke<WorldInfo>("open_world", { fileName, folder }),
   closeWorld: () => invoke<void>("close_world"),
   renameWorld: (newName: string, role: string) => invoke<WorldInfo>("rename_world", { newName, role }),
   editLog: () => invoke<EditEntry[]>("edit_log"),
+  savesOverview: () => invoke<SavesOverview>("saves_overview"),
+  createRestorePoint: (label: string) => invoke<Manifest>("create_restore_point", { label }),
+  verifySnapshot: (kind: SnapshotKind, id: string) => invoke<void>("verify_snapshot", { kind, id }),
+  loadSnapshot: (kind: SnapshotKind, id: string) => invoke<WorldInfo>("load_snapshot", { kind, id }),
+  createSandbox: (name: string) => invoke<string>("create_sandbox", { name }),
 };

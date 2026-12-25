@@ -10,3 +10,6 @@ pub use provenance::Provenance;
 
 /// Version du moteur, enregistrée avec chaque monde et chaque événement (§118).
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub mod clock;
+pub mod contracts;

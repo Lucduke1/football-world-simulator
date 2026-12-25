@@ -39,9 +39,9 @@ fn migration_down_that_would_lose_data_is_refused() {
         fws_store::migrate_file(&p, 0),
         Err(StoreError::Migration { .. })
     ));
-    // L'original est intact et toujours en v1, avec son monde.
+    // L'original est intact, toujours au dernier schéma, avec son monde.
     let s = Store::open_raw(&p).unwrap();
-    assert_eq!(s.schema_version().unwrap(), 1);
+    assert_eq!(s.schema_version().unwrap(), LATEST_SCHEMA);
     assert_eq!(s.world().unwrap().name, "Monde de test");
 }
 

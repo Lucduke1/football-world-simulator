@@ -5,6 +5,7 @@ import { fr, type Role } from "../i18n/fr";
 import { HomePage } from "../features/home/HomePage";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { ComingPage } from "../features/coming/ComingPage";
+import { SavesPage } from "../features/saves/SavesPage";
 
 export function App() {
   const [page, setPage] = useState("accueil");
@@ -61,7 +62,8 @@ export function App() {
         <main className="content">
           {page === "accueil" && <HomePage info={info} role={role} onChange={refresh} />}
           {page === "parametres" && <SettingsPage info={info} />}
-          {page !== "accueil" && page !== "parametres" && <ComingPage page={current} />}
+          {page === "sauvegardes" && <SavesPage world={world} onChange={refresh} />}
+          {!["accueil", "parametres", "sauvegardes"].includes(page) && <ComingPage page={current} />}
         </main>
       </div>
     </div>

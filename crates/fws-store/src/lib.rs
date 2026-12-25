@@ -6,7 +6,9 @@
 //!   si quoi que ce soit échoue, l'original n'a pas bougé ;
 //! - une copie de migration abandonnée (coupure) est écartée à l'ouverture suivante.
 
+mod contracts;
 mod migrate;
+pub mod saves;
 mod world;
 
 pub use migrate::{migrate_file, Migration, LATEST_SCHEMA, MIGRATIONS};
@@ -111,6 +113,7 @@ impl Store {
             tmp.clone(),
             PathBuf::from(format!("{}-wal", tmp.display())),
             PathBuf::from(format!("{}-shm", tmp.display())),
+            tmp.with_extension("restoring"),
         ] {
             if p.exists() {
                 std::fs::remove_file(&p)?;

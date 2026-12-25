@@ -4,16 +4,17 @@
 
 | Version | État | Détail |
 | --- | --- | --- |
-| V0.1 | testé (Linux) | 22 tests automatiques passés ; code de l'application vérifié par le compilateur sous Linux ; build Windows, installateur et captures à faire sur le PC de référence |
-| V0.2 | non commencée | Attend la validation de la V0.1 |
+| V0.1 | validée par l'utilisateur le 2026-12-25 | Tests et application vérifiés sous Windows (capture 1920×1080). Non faits à la validation : installateur, lancement hors ligne, désinstallation, captures 1280×720, 2560×1440, 3840×2160 |
+| V0.2 | testée (Linux) | 43 tests automatiques passés, clippy sans avertissement, application compilée sous Linux ; à vérifier sous Windows |
+| V0.3 | non commencée | Import et validation des données ; attend la validation de la V0.2 |
 
-## Fonctionnalités V0.1
+## Fonctionnalités V0.2
 
 | Fonctionnalité | État |
 | --- | --- |
-| Dépôt Git, documents §115 | fait |
-| fws-core, fws-rng, fws-store, fws-cli | testé |
-| Application Tauri (fenêtre, commandes, journal technique) | compilé sous Linux, non lancé sous Windows |
-| Interface React (navigation, accueil, paramètres) | compilé, aperçu navigateur vérifié |
-| Installateur Windows | configuré, non construit |
-| Captures aux 4 résolutions | non faites |
+| Contrats d'interface (événements, calendrier, règlements, corrections) | testé |
+| Schéma v2 et montée des fichiers v1 | testé |
+| Points de restauration, corbeille 30 jours, bac à sable | testé (noyau), interface vérifiée en aperçu navigateur |
+| Sauvegardes automatiques | fonction testée ; déclenchement branché en V0.15 avec la progression du temps |
+| Coupure réelle pendant l'écriture | testé (Linux) |
+| Écran Sauvegardes | compilé, aperçu navigateur vérifié, non lancé sous Windows |

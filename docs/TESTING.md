@@ -2,6 +2,14 @@
 
 `cargo test` exécute les tests du noyau (sans interface). L'interface se vérifie avec `npm run build` (typage strict).
 
+## Total au 2026-12-25 : 43 tests automatiques
+
+V0.2 ajoute 21 tests : contrats (ordre des événements, clés, calendrier, règlements, corrections D-33),
+montée d'un fichier v1, refus de retour v2 → v1 avec données, instantané vérifiable, corruption détectée et
+chargement refusé, rotation des sauvegardes automatiques, chargement avec passage en corbeille puis récupération,
+purge à 30 jours, isolement du bac à sable, refus de sauvegarder un monde corrompu, horodatage ISO, et
+`killing_the_process_mid_write_never_leaves_a_partial_batch` (processus réellement tué, 5 fois).
+
 ## V0.1 — 22 tests automatiques
 
 | Crate | Test | Vérifie |
@@ -39,4 +47,14 @@
 | Résolutions | Captures en 1280×720, 1920×1080, 2560×1440, 3840×2160 | à faire |
 | Désinstallation | Désinstaller, vérifier que `%APPDATA%\…\Mondes` est intact, réinstaller, rouvrir | à faire |
 
-Limite connue : la coupure pendant migration est simulée dans le processus (point d'arrêt de test), pas par un arrêt brutal du processus.
+## Tests manuels de la V0.2 (sur le PC Windows)
+
+| Test | Procédure | Statut |
+| --- | --- | --- |
+| Point de restauration | Ouvrir un monde, Sauvegardes → créer « A », renommer le monde, charger « A » | à faire |
+| Corbeille | Après le test précédent, « Récupérer » l'état de la corbeille : le nom d'après revient | à faire |
+| Vérification | Cliquer « Vérifier » sur un point : message « intacte » | à faire |
+| Bac à sable | Créer un bac à sable, l'ouvrir depuis l'Accueil, le renommer, rouvrir le monde principal : inchangé | à faire |
+| Ancien monde | Ouvrir le monde `Test.fws` créé en V0.1 : il passe en schéma v2 sans perte | à faire |
+
+Limite : la coupure pendant une migration reste simulée dans le processus ; la coupure pendant l'écriture est réelle.
