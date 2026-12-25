@@ -475,8 +475,8 @@ impl World {
     fn play_fixture(&mut self, i: usize) {
         let f = self.fixtures[i].clone();
         let mut rng = WorldSeed(self.seed).stream(&format!("match/{}/{}", self.season, f.id));
-        let (hx, hb) = engine::pick_lineup(&self.squad(f.home), &self.players, f.day);
-        let (ax, ab) = engine::pick_lineup(&self.squad(f.away), &self.players, f.day);
+        let (hx, hb) = engine::pick_lineup(&self.squad(f.home), &self.players, f.day, &self.clubs[f.home].formation);
+        let (ax, ab) = engine::pick_lineup(&self.squad(f.away), &self.players, f.day, &self.clubs[f.away].formation);
         let (knockout, agg) = match &f.comp {
             Competition::Cup { leg: 2, .. } | Competition::Playoff { leg: 2, .. } => {
                 let first = f
@@ -1060,7 +1060,7 @@ impl World {
                 continue;
             }
             let squad = self.squad(c);
-            let (xi, _) = engine::pick_lineup(&squad, &self.players, self.day);
+            let (xi, _) = engine::pick_lineup(&squad, &self.players, self.day, "4-4-2");
             let Some(&weak) = xi
                 .iter()
                 .min_by_key(|&&p| (self.players[p].gen(), self.players[p].uid.clone()))
@@ -1155,7 +1155,7 @@ impl World {
             .club
             .map(|c| {
                 let s = self.squad(c);
-                let (xi, _) = engine::pick_lineup(&s, &self.players, self.day);
+                let (xi, _) = engine::pick_lineup(&s, &self.players, self.day, "4-4-2");
                 xi.contains(&p)
             })
             .unwrap_or(false);
@@ -1215,6 +1215,61 @@ impl World {
         Ok(())
     }
 
+    /// Dispositif d'un club contrôlé.
+    pub fn set_formation(&mut self, c: ClubIdx, f: &str) -> Result<(), String> {
+        if !self.clubs[c].controlled {
+            return Err("dispositif réservé à vos clubs".into());
+        }
+        if !crate::model::FORMATIONS.contains(&f) {
+            return Err("dispositif inconnu".into());
+        }
+        self.clubs[c].formation = f.into();
+        Ok(())
+    }
+
+    /// Prolongation d'un joueur d'un club contrôlé (salaire hebdomadaire en centimes).
+    pub fn renew(&mut self, p: PlayerIdx, years: i32, wage: i64) -> Result<String, String> {
+        let c = self.players[p].club.ok_or("joueur sans club")?;
+        if !self.clubs[c].controlled {
+            return Err("prolongation réservée à vos clubs".into());
+        }
+        if !(1..=params::MAX_CONTRACT_YEARS as i32).contains(&years) {
+            return Err(format!("durée de 1 à {} ans", params::MAX_CONTRACT_YEARS));
+        }
+        let ask = generate::wage_for(self.players[p].gen(), self.level(c));
+        if wage * 10 < ask * 9 {
+            return Err(format!("refus : le joueur demande au moins {} € par semaine", ask * 9 / 10 / 100));
+        }
+        self.players[p].contract_end_year = self.season + years;
+        self.players[p].wage = wage;
+        let name = self.players[p].name.clone();
+        self.news("Transferts", &format!("{} prolonge à {}", name, self.clubs[c].name), &format!("Contrat jusqu'en {}.", self.season + years));
+        Ok(format!("{} prolonge jusqu'en {}.", name, self.season + years))
+    }
+
+    /// Libère un joueur ; indemnité provisoire : 26 semaines de salaire.
+    pub fn release(&mut self, p: PlayerIdx) -> Result<String, String> {
+        let c = self.players[p].club.ok_or("joueur sans club")?;
+        if !self.clubs[c].controlled {
+            return Err("libération réservée à vos clubs".into());
+        }
+        let fee = self.players[p].wage * 26;
+        self.pay(c, -fee, "indemnite", &format!("Résiliation : {}", self.players[p].name));
+        self.players[p].club = None;
+        Ok(format!("Joueur libéré ; indemnité {} €.", fee / 100))
+    }
+
+    /// Meilleurs buteurs de l'histoire (actifs et retraités) et Hall of Fame (critère provisoire).
+    pub fn records(&self) -> (Vec<(String, String, u32, u32, bool)>, Vec<(String, String, u32, u32)>) {
+        let mut v: Vec<PlayerIdx> = (0..self.players.len()).filter(|&i| self.players[i].career_apps > 0).collect();
+        v.sort_by_key(|&i| (std::cmp::Reverse(self.players[i].career_goals), std::cmp::Reverse(self.players[i].career_apps), i));
+        let club = |i: PlayerIdx| self.players[i].club.map(|c| self.clubs[c].name.clone()).unwrap_or_else(|| "—".into());
+        let top = v.iter().take(25).map(|&i| (self.players[i].name.clone(), club(i), self.players[i].career_goals, self.players[i].career_apps, self.players[i].retired)).collect();
+        let hof = v.iter().filter(|&&i| self.players[i].retired && (self.players[i].career_goals >= 150 || self.players[i].career_apps >= 500))
+            .map(|&i| (self.players[i].name.clone(), self.players[i].pos.label().to_string(), self.players[i].career_goals, self.players[i].career_apps)).collect();
+        (top, hof)
+    }
+
     pub fn inject(&mut self, c: ClubIdx, amount: i64) -> Result<(), String> {
         if !self.clubs[c].controlled {
             return Err("injection réservée à vos clubs".into());
@@ -1249,6 +1304,49 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn economy_is_sustainable_over_a_season() {
+        let mut w = World::new(2027, fws_rules::official_pyramid(), &[], &[]);
+        let start: Vec<i64> = w.clubs.iter().map(|c| c.balance).collect();
+        let stop = AtomicBool::new(false);
+        w.advance_to(w.day + 400, &stop);
+        for lvl in 1..=9u8 {
+            let mut d: Vec<i64> = (0..w.clubs.len()).filter(|&c| w.level(c) == lvl).map(|c| w.clubs[c].balance - start[c]).collect();
+            d.sort();
+            let med = d[d.len() / 2];
+            eprintln!("niveau {lvl}: médiane {} €, min {} €", med / 100, d[0] / 100);
+            assert!(med > -(params::tv_monthly(lvl) * 6), "niveau {lvl} : déficit médian {} €", med / 100);
+        }
+    }
+
+    #[test]
+    fn formation_contracts_and_records() {
+        let mut w = World::new(2027, fws_rules::official_pyramid(), &[], &[]);
+        let c = 0;
+        w.clubs[c].controlled = true;
+        let other = w.clubs.iter().position(|c| !c.controlled).unwrap();
+        assert!(w.set_formation(other, "4-3-3").is_err());
+        assert!(w.set_formation(c, "9-9-9").is_err());
+        w.set_formation(c, "4-3-3").unwrap();
+        let (xi, _) = engine::pick_lineup(&w.squad(c), &w.players, w.day, "4-3-3");
+        assert_eq!(xi.len(), 11);
+        let att = xi.iter().filter(|&&p| w.players[p].pos.line() == 3).count();
+        assert!(att >= 3 || w.squad(c).iter().filter(|&&p| w.players[p].pos.line() == 3).count() < 3);
+        let p = w.squad(c)[0];
+        assert!(w.renew(p, 3, 1).is_err(), "salaire trop bas refusé");
+        w.renew(p, 3, w.players[p].wage * 2).unwrap();
+        assert_eq!(w.players[p].contract_end_year, w.season + 3);
+        let before = w.clubs[c].balance;
+        let fee = w.players[p].wage * 26;
+        w.release(p).unwrap();
+        assert_eq!(w.clubs[c].balance, before - fee);
+        assert!(w.players[p].club.is_none());
+        let stop = AtomicBool::new(false);
+        w.advance_to(w.day + 60, &stop);
+        let (top, _) = w.records();
+        assert!(!top.is_empty() && top[0].2 >= top.last().unwrap().2);
+    }
 
     #[test]
     fn a_generated_world_plays_two_full_seasons_consistently() {

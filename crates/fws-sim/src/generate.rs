@@ -118,8 +118,8 @@ pub fn generated_player(
 
 pub fn wage_for(gen: u8, level: u8) -> i64 {
     let g = gen as f64;
-    let base = ((g - 35.0).max(1.0) / 9.0).exp() * 800.0 * 100.0;
-    (base * [0.0, 1.6, 1.0, 0.7, 0.5, 0.35, 0.25, 0.18, 0.12, 0.1][level as usize]) as i64
+    let base = ((g - 35.0).max(1.0) / 10.0).exp() * 400.0 * 100.0;
+    (base * [0.0, 1.9, 1.4, 0.75, 0.3, 0.18, 0.12, 0.08, 0.055, 0.045][level as usize]) as i64
 }
 
 /// Répartition du poste pour un effectif de 25 : 3 G, 8 défenseurs, 8 milieux, 6 attaquants.
@@ -236,6 +236,7 @@ pub fn build(
                     provenance: prov,
                     points_penalty: 0,
                     transfer_ban_until: 0,
+                    formation: crate::model::default_formation(),
                 });
             }
         }

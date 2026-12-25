@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { sim, ATTR_LABELS, type FixtureOut, type MatchDetail, type PlayerOut } from "../../ipc/sim";
+import { FORMATIONS, sim, ATTR_LABELS, type FixtureOut, type MatchDetail, type PlayerOut } from "../../ipc/sim";
 import { Card, Gen, Msg, Pager, Table, useLoad } from "../../components/ui";
 import { useGame } from "./nav";
 
@@ -210,6 +210,8 @@ export function PlayerCard({ p, role, controlled, onClub, onChange }: { p: Playe
   const [attrs, setAttrs] = useState<number[]>(p.attrs);
   const [pot, setPot] = useState(p.potential);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [years, setYears] = useState("3");
+  const [wage, setWage] = useState("");
   useEffect(() => { setAttrs(p.attrs); setPot(p.potential); setMsg(null); }, [p.uid]);
   const mineOwned = controlled.some(([u]) => u === p.club_uid);
   const act = async (f: () => Promise<any>, ok?: string) => { try { const r = await f(); setMsg({ ok: true, text: typeof r === "string" ? r : ok ?? "Fait." }); } catch (e) { setMsg({ ok: false, text: String(e) }); } };
@@ -236,6 +238,10 @@ export function PlayerCard({ p, role, controlled, onClub, onChange }: { p: Playe
         <div className="form">
           <select value={buyer} onChange={(e) => setBuyer(e.target.value)}>{controlled.filter(([u]) => u !== p.club_uid).map(([u, n]) => <option key={u} value={u}>{n}</option>)}</select>
           <button className="btn" onClick={() => act(() => sim.loan(p.uid, buyer), "Prêt enregistré jusqu'à la fin de saison.")}>Prêter à ce club</button>
+          <label>Années<input value={years} onChange={(e) => setYears(e.target.value.replace(/\D/g, ""))} /></label>
+          <label>Salaire hebdo (€)<input value={wage} onChange={(e) => setWage(e.target.value.replace(/\D/g, ""))} /></label>
+          <button className="btn" disabled={!wage || !years} onClick={() => act(async () => { const r = await sim.renew(p.uid, Number(years), Number(wage)); onChange(p); return r; })}>Prolonger</button>
+          <button className="btn" onClick={() => { if (confirm(`Libérer ${p.name} ? Indemnité : 26 semaines de salaire.`)) void act(async () => { const r = await sim.release(p.uid); onChange(p); return r; }); }}>Libérer</button>
         </div>
       )}
       {role === "efl_manager" && (
@@ -270,7 +276,7 @@ export function Clubs({ param }: { param?: string }) {
         <Card wide title={d.club.name} actions={<button className="btn" onClick={() => go("clubs")}>‹ Tous les clubs</button>}>
           <dl className="facts">
             <dt>Division</dt><dd>{d.club.division} · groupe {d.club.group}</dd><dt>Ville · stade</dt><dd>{d.club.city} · {d.stadium} ({d.capacity.toLocaleString("fr-FR")} places)</dd>
-            <dt>Couleurs</dt><dd>{d.colors}</dd><dt>Entraîneur</dt><dd>{d.coach} (qualité {d.coach_quality}, provisoire)</dd><dt>Réputation</dt><dd>{d.club.reputation}</dd>
+            <dt>Couleurs</dt><dd>{d.colors}</dd><dt>Dispositif</dt><dd>{d.club.controlled && role === "president" ? <select value={d.formation} onChange={async (e) => { try { await sim.setFormation(d.club.uid, e.target.value); det.reload(); } catch (er) { setMsg({ ok: false, text: String(er) }); } }}>{FORMATIONS.map((f) => <option key={f}>{f}</option>)}</select> : d.formation}</dd><dt>Entraîneur</dt><dd>{d.coach} (qualité {d.coach_quality}, provisoire)</dd><dt>Réputation</dt><dd>{d.club.reputation}</dd>
             <dt>Solde</dt><dd className={d.club.balance_cents < 0 ? "error" : ""}>{d.club.balance}</dd>{d.points_penalty > 0 && <><dt>Sanction</dt><dd className="error">−{d.points_penalty} pts</dd></>}
             <dt>Provenance</dt><dd>{d.club.generated ? "club généré (provisoire)" : "club officiel"}{d.club.controlled ? " · club présidé par vous" : ""}</dd>
           </dl>
@@ -351,10 +357,17 @@ export function NewsPage() {
 export function History() {
   const { status, tick } = useGame();
   const a = useLoad(() => (status?.started ? sim.archives() : Promise.resolve([])), [tick]);
+  const r = useLoad(() => (status?.started ? sim.records() : Promise.resolve(null)), [tick]);
   if (!status?.started) return <NotStarted />;
-  if (!(a.data ?? []).length) return <Card wide title="Historique"><p className="muted">Aucune saison terminée pour l'instant.</p></Card>;
+  const titles = new Map<string, number>();
+  for (const s of (a.data ?? []) as any[]) for (const c of s.champions) titles.set(c[2], (titles.get(c[2]) ?? 0) + 1);
+  const palmares = [...titles.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).slice(0, 20);
   return (
     <>
+      <Card title="Records — meilleurs buteurs de l'histoire"><Table rows={r.data?.scorers ?? []} cols={[{ head: "Joueur", cell: (x) => <>{x[0]}{x[4] && <span className="tag">retraité</span>}</> }, { head: "Club", cell: (x) => x[1] }, { head: "Buts", cell: (x) => x[2], className: "right" }, { head: "Matchs", cell: (x) => x[3], className: "right" }]} /></Card>
+      <Card title="Palmarès des clubs (titres de champion)">{palmares.length ? <Table rows={palmares} cols={[{ head: "Club", cell: (x) => x[0] }, { head: "Titres", cell: (x) => x[1], className: "right" }]} /> : <p className="muted">Aucune saison terminée.</p>}</Card>
+      <Card wide title="Hall of Fame">{(r.data?.hall_of_fame ?? []).length ? <Table rows={r.data!.hall_of_fame} cols={[{ head: "Joueur", cell: (x) => x[0] }, { head: "Poste", cell: (x) => x[1] }, { head: "Buts", cell: (x) => x[2], className: "right" }, { head: "Matchs", cell: (x) => x[3], className: "right" }]} /> : <p className="muted">Personne pour l'instant. Critère provisoire : joueur retraité avec 150 buts ou 500 matchs.</p>}</Card>
+      {!(a.data ?? []).length && <Card wide title="Historique"><p className="muted">Aucune saison terminée pour l'instant (l'archive est écrite à la validation MFA).</p></Card>}
       {(a.data ?? []).map((s: any) => (
         <Card wide key={s.season} title={`Saison ${s.season}-${s.season + 1}`}>
           <p>Coupe de Miréva : <strong>{s.cup_winner ?? "—"}</strong>{s.top_scorer && <> · meilleur buteur : {s.top_scorer[0]} ({s.top_scorer[1]}, {s.top_scorer[2]} buts)</>}</p>

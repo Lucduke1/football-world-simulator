@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
+export const FORMATIONS = ["4-4-2", "4-3-3", "4-2-3-1", "3-5-2", "5-3-2", "4-5-1"];
 export interface Pending { kind: string; title: string; role: string; day: number }
 export interface SimStatus { started: boolean; date: string; season: number; pending: Pending[]; notes: string[]; controlled: [string, string][]; divisions: [string, string, string[]][] }
 export interface AdvanceReport { days: number; matches: number; stopped: string; date: string }
@@ -13,7 +14,7 @@ export interface PlayerOut {
 }
 export interface Page<T> { total: number; items: T[] }
 export interface LedgerRow { day: number; date: string; amount: number; kind: string; label: string }
-export interface ClubDetail { club: ClubRow; stadium: string; capacity: number; colors: string; coach: string; coach_quality: number; points_penalty: number; squad: PlayerOut[]; ledger: LedgerRow[]; totals: [string, string][] }
+export interface ClubDetail { club: ClubRow; stadium: string; capacity: number; colors: string; coach: string; coach_quality: number; points_penalty: number; formation: string; squad: PlayerOut[]; ledger: LedgerRow[]; totals: [string, string][] }
 export interface MatchEvent { minute: number; kind: string; home_side: boolean; player: number | null; other: number | null; x: number; y: number }
 export interface MatchResult { hg: number; ag: number; pens: [number, number] | null; extra_time: boolean; attendance: number; weather: string; events: MatchEvent[]; stats: { possession_home: number; shots: [number, number]; on_target: [number, number]; corners: [number, number]; fouls: [number, number]; offsides: [number, number]; saves: [number, number] } }
 export interface MatchDetail { fixture: FixtureOut; result: MatchResult; names: Record<string, string> }
@@ -33,6 +34,10 @@ export const sim = {
   club: (uid: string) => invoke<ClubDetail>("club_detail", { uid }),
   offer: (playerUid: string, clubUid: string, feeEuros: number) => invoke<string>("transfer_offer", { playerUid, clubUid, feeEuros }),
   loan: (playerUid: string, clubUid: string) => invoke<void>("transfer_loan", { playerUid, clubUid }),
+  setFormation: (clubUid: string, formation: string) => invoke<void>("set_formation", { clubUid, formation }),
+  renew: (playerUid: string, years: number, wageEuros: number) => invoke<string>("contract_renew", { playerUid, years, wageEuros }),
+  release: (playerUid: string) => invoke<string>("contract_release", { playerUid }),
+  records: () => invoke<{ scorers: [string, string, number, number, boolean][]; hall_of_fame: [string, string, number, number][] }>("records"),
   inject: (clubUid: string, euros: number) => invoke<void>("owner_inject", { clubUid, euros }),
   mfaValidate: (role: string) => invoke<void>("mfa_validate", { role }),
   mfaSanction: (role: string, clubUid: string, points: number, fineEuros: number, banDays: number, reason: string) => invoke<void>("mfa_sanction", { role, clubUid, points, fineEuros, banDays, reason }),

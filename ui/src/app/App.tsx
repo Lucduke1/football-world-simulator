@@ -34,7 +34,7 @@ export function App() {
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
 
-  const go = (p: string, prm?: string) => { setPage(p); setParam(prm); };
+  const go = (p: string, prm?: string) => { setPage(p); setParam(prm); setReport(null); };
   const advance = async (days: number) => {
     setBusy(true); setReport(null);
     try { const r = await sim.advance(days); setReport(`${r.days} jour(s), ${r.matches} match(s) — ${r.stopped}.`); }

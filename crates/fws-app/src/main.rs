@@ -1163,6 +1163,7 @@ struct ClubDetail {
     coach: String,
     coach_quality: u8,
     points_penalty: i32,
+    formation: String,
     squad: Vec<PlayerOut>,
     ledger: Vec<fws_store::sim::LedgerRow>,
     totals: Vec<(String, String)>,
@@ -1219,6 +1220,7 @@ fn club_detail(state: State<AppState>, uid: String) -> CmdResult<ClubDetail> {
             stadium: cl.stadium.clone(),
             capacity: cl.capacity,
             colors: cl.colors.clone(),
+            formation: cl.formation.clone(),
             coach: cl.coach.name.clone(),
             coach_quality: cl.coach.quality,
             points_penalty: cl.points_penalty,
@@ -1278,6 +1280,38 @@ fn transfer_loan(state: State<AppState>, player_uid: String, club_uid: String) -
         let p = player_idx(w, &player_uid)?;
         let c = club_idx(w, &club_uid)?;
         w.loan(p, c)
+    })
+}
+
+#[tauri::command]
+fn set_formation(state: State<AppState>, club_uid: String, formation: String) -> CmdResult<()> {
+    mutate(&state, |w| {
+        let c = club_idx(w, &club_uid)?;
+        w.set_formation(c, &formation)
+    })
+}
+
+#[tauri::command]
+fn contract_renew(state: State<AppState>, player_uid: String, years: i32, wage_euros: i64) -> CmdResult<String> {
+    mutate(&state, |w| {
+        let p = player_idx(w, &player_uid)?;
+        w.renew(p, years, wage_euros * 100)
+    })
+}
+
+#[tauri::command]
+fn contract_release(state: State<AppState>, player_uid: String) -> CmdResult<String> {
+    mutate(&state, |w| {
+        let p = player_idx(w, &player_uid)?;
+        w.release(p)
+    })
+}
+
+#[tauri::command]
+fn records(state: State<AppState>) -> CmdResult<serde_json::Value> {
+    with_sim(&state, |w| {
+        let (top, hof) = w.records();
+        serde_json::json!({ "scorers": top, "hall_of_fame": hof })
     })
 }
 
@@ -1493,6 +1527,10 @@ fn main() {
             transfer_offer,
             transfer_loan,
             owner_inject,
+            set_formation,
+            contract_renew,
+            contract_release,
+            records,
             mfa_validate,
             mfa_sanction,
             efl_edit_player,

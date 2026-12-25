@@ -500,11 +500,12 @@ pub fn play(
     }
 }
 
-/// Choisit 11 titulaires (4-4-2 adaptatif) et 9 remplaçants parmi les joueurs disponibles.
+/// Choisit 11 titulaires selon le dispositif du club et 9 remplaçants parmi les joueurs disponibles.
 pub fn pick_lineup(
     squad: &[PlayerIdx],
     players: &[Player],
     day: i64,
+    formation: &str,
 ) -> (Vec<PlayerIdx>, Vec<PlayerIdx>) {
     let mut avail: Vec<PlayerIdx> = squad
         .iter()
@@ -519,7 +520,8 @@ pub fn pick_lineup(
             players[p].uid.clone(),
         )
     });
-    let need = [(0u8, 1usize), (1, 4), (2, 4), (3, 2)];
+    let [d, m, a] = crate::model::formation_lines(formation);
+    let need = [(0u8, 1usize), (1, d), (2, m), (3, a)];
     let mut xi = vec![];
     for (line, n) in need {
         let mut c = 0;

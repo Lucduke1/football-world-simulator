@@ -104,6 +104,27 @@ pub struct Club {
     /// Points retirés par la MFA pour la saison en cours.
     pub points_penalty: i32,
     pub transfer_ban_until: i64,
+    /// Dispositif choisi (clubs contrôlés) ; « 4-4-2 » par défaut.
+    #[serde(default = "default_formation")]
+    pub formation: String,
+}
+
+pub fn default_formation() -> String {
+    "4-4-2".into()
+}
+
+pub const FORMATIONS: [&str; 6] = ["4-4-2", "4-3-3", "4-2-3-1", "3-5-2", "5-3-2", "4-5-1"];
+
+/// Nombre de défenseurs, milieux, attaquants.
+pub fn formation_lines(f: &str) -> [usize; 3] {
+    match f {
+        "4-3-3" => [4, 3, 3],
+        "4-2-3-1" => [4, 5, 1],
+        "3-5-2" => [3, 5, 2],
+        "5-3-2" => [5, 3, 2],
+        "4-5-1" => [4, 5, 1],
+        _ => [4, 4, 2],
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

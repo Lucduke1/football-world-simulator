@@ -18,3 +18,7 @@
 - État de simulation stocké en JSON (sim_state) : dette technique, à normaliser.
 - Tactique fixe 4-4-2 ; pas de clauses, primes, agents, rumeurs ; pas de compétitions européennes, internationales ni jeunes.
 - Le bandeau du dernier compte rendu reste affiché jusqu'à la prochaine avance.
+
+## V0.5
+- Les mondes simulés avant la 0.5 gardent les anciens salaires : recréer le monde officiel.
+- Gardiens sous-notés (GEN 50–55) : la formule GEN (D-09, provisoire) applique les 6 attributs de champ aux gardiens.

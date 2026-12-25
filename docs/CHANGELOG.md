@@ -48,3 +48,10 @@
 - Application Tauri 2 : fenêtre, icône, configuration de l'installateur NSIS, permissions minimales, journal technique.
 - Interface : thème sombre, barre latérale, barre supérieure (monde, date, rôle), accueil fonctionnel, paramètres ;
   les autres pages annoncent la version qui les remplira.
+
+## 0.5.0
+- Correction majeure : économie déséquilibrée (tous les clubs à environ −150 M€ après une saison). Barème des salaires revu (PROVISOIRE) ; test « économie soutenable » par niveau.
+- Dispositifs tactiques pour vos clubs : 4-4-2, 4-3-3, 4-2-3-1, 3-5-2, 5-3-2, 4-5-1.
+- Contrats : prolongation (refus sous 90 % du salaire demandé) et libération (indemnité provisoire de 26 semaines).
+- Records : meilleurs buteurs de l'histoire, palmarès des clubs, Hall of Fame (critère provisoire : 150 buts ou 500 matchs).
+- Le bandeau du compte rendu disparaît au changement de page.
