@@ -64,6 +64,8 @@ pub fn add_to(clubs: &mut Vec<Club>, players: &mut Vec<Player>, year: i32) -> us
             country: iso,
             gen_range: Some((c.lo, c.hi)),
             academy: 50,
+            lineups: vec![],
+            active_lineup: 0,
         });
     }
     let mut s = fws_rng::WorldSeed(2027).stream("world-base");

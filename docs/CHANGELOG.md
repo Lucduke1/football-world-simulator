@@ -76,3 +76,7 @@
 - Base mondiale : 59 clubs étrangers et 1 298 joueurs (data/world/world.json), attributs générés quand non fournis (marqués « généré »).
 - Centres de formation (D-38 à D-42) : U19/U17, 10 joueurs par équipe, 3 à 6 arrivées par an, promotion par le président, investissement, matchs « artificiels » (statistiques seules).
 - Pages Europe et Académie ; import : nouveaux synonymes (ID joueur, entraîneurs, personnel), feuilles Contrats/Finances/Droits TV ignorées.
+
+## V0.9 — Finalisation et enrichissement
+- Finances président (solde, budget, masse salariale, recettes/dépenses par catégorie, historique), onglet Formation (terrain visuel, compositions sauvegardées, capitaine/tireurs, malus hors poste), valeurs et salaires recalibrés par niveau, lanceur (Nouvelle partie / Continuer / Charger une base / Options), marché et fenêtre de négociation (club contre club, puis contrat joueur), messagerie par rôle avec actions, cérémonie de fin de saison (MFA), rôles directeur sportif et entraîneur.
+- Décisions : D-46 modèle de valeur (GEN, âge, poste, forme, contrat, notoriété, niveau) ; D-47 primes de victoire ; D-48 coefficient de poste ; solde initial = 16 mois de droits TV.

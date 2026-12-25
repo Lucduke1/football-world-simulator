@@ -3,6 +3,8 @@ export const fr = {
   roles: {
     mfa: "Directeur de la MFA",
     president: "Président de club",
+    sporting_director: "Directeur sportif",
+    coach: "Entraîneur",
     efl_manager: "EFL Manager",
     player: "Joueur",
     observer: "Observateur",

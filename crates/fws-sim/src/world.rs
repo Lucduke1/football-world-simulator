@@ -53,6 +53,26 @@ pub struct World {
     #[serde(default)]
     pub investigations: Vec<crate::mfa::Investigation>,
     #[serde(default)]
+    pub ceremony: Option<crate::awards::Ceremony>,
+    #[serde(default)]
+    pub award_history: Vec<crate::awards::AwardRecord>,
+    #[serde(default)]
+    pub deals: Vec<crate::deals::Deal>,
+    #[serde(default)]
+    pub mails: Vec<crate::deals::Mail>,
+    /// Joueurs de vos clubs sur la liste des transferts, avec leur prix demandé.
+    #[serde(default)]
+    pub listed: Vec<(PlayerIdx, i64)>,
+    /// Pourcentages à la revente : (joueur, ancien club, %).
+    #[serde(default)]
+    pub sell_ons: Vec<(PlayerIdx, ClubIdx, u8)>,
+    #[serde(default)]
+    pub next_deal: u32,
+    #[serde(default)]
+    pub next_mail: u32,
+    #[serde(default)]
+    pub injury_seen: BTreeMap<PlayerIdx, i64>,
+    #[serde(default)]
     pub euro_quotas: Vec<(String, u8)>,
     #[serde(default)]
     pub euro: Vec<crate::euro::EuroCup>,
@@ -138,6 +158,15 @@ impl World {
             outbox: Outbox::default(),
             notes,
             investigations: vec![],
+            ceremony: None,
+            award_history: vec![],
+            deals: vec![],
+            mails: vec![],
+            listed: vec![],
+            sell_ons: vec![],
+            next_deal: 1,
+            next_mail: 1,
+            injury_seen: BTreeMap::new(),
             euro_quotas: vec![],
             euro: vec![],
             euro_next: vec![],
@@ -447,6 +476,7 @@ impl World {
             self.play_fixture(i);
         }
         self.euro_tick();
+        self.deals_tick();
         if weekday(d) == 5 && !matches!(civ.month, 6 | 7) {
             self.youth_matchday();
         }
@@ -500,14 +530,20 @@ impl World {
             self.pay(c, sponsor, "sponsors", "Partenariats du mois");
             let merch = params::tv_monthly(lvl) * self.clubs[c].reputation as i64 / 400;
             self.pay(c, merch, "merchandising", "Ventes de produits dérivés");
+            if self.clubs[c].country == "MIR" {
+                let subs = self.clubs[c].capacity as i64 * params::ticket_price(lvl) * 3 / 10;
+                self.pay(c, subs, "abonnements", "Abonnements du mois");
+                self.pay(c, -(params::tv_monthly(lvl) * 6 / 100), "staff", "Salaires du staff et de l'encadrement");
+                self.pay(c, -(params::tv_monthly(lvl) * 4 / 100), "infrastructures", "Entretien du stade et du centre");
+            }
         }
     }
 
     fn play_fixture(&mut self, i: usize) {
         let f = self.fixtures[i].clone();
         let mut rng = WorldSeed(self.seed).stream(&format!("match/{}/{}", self.season, f.id));
-        let (hx, hb) = engine::pick_lineup(&self.squad(f.home), &self.players, f.day, &self.clubs[f.home].formation);
-        let (ax, ab) = engine::pick_lineup(&self.squad(f.away), &self.players, f.day, &self.clubs[f.away].formation);
+        let (hr, ar) = (self.resolved_lineup(f.home, f.day), self.resolved_lineup(f.away, f.day));
+        let (hx, hb, ax, ab) = (hr.xi.clone(), hr.bench.clone(), ar.xi.clone(), ar.bench.clone());
         let (knockout, agg) = match &f.comp {
             Competition::Cup { leg: 2, .. } | Competition::Playoff { leg: 2, .. } => {
                 let first = f
@@ -533,6 +569,11 @@ impl World {
                 players: &self.players,
                 coach_quality: self.clubs[f.home].coach.quality,
                 home: true,
+                slots: hr.slots.clone(),
+                captain: hr.captain,
+                penalty_taker: hr.penalty,
+                fk_taker: hr.free_kick,
+                corner_taker: hr.corner,
             };
             let away = Side {
                 lineup: ax.clone(),
@@ -540,6 +581,11 @@ impl World {
                 players: &self.players,
                 coach_quality: self.clubs[f.away].coach.quality,
                 home: !matches!(f.comp, Competition::Cup { round: 9, .. }) && false,
+                slots: ar.slots.clone(),
+                captain: ar.captain,
+                penalty_taker: ar.penalty,
+                fk_taker: ar.free_kick,
+                corner_taker: ar.corner,
             };
             engine::play(&home, &away, &mut rng, knockout, agg)
         };
@@ -553,8 +599,14 @@ impl World {
             + rng.next_unit() * 0.1)
             .min(1.0);
         res.attendance = (self.clubs[f.home].capacity as f64 * fill) as u32;
-        let gate = res.attendance as i64 * params::ticket_price(lvl);
+        let gate = res.attendance as i64 * params::ticket_price(lvl) * 8 / 10;
         self.pay(f.home, gate, "billetterie", "Recette du match");
+        // Primes de match versées aux joueurs (D-47, provisoire) : 4 % de la masse salariale hebdomadaire par victoire.
+        if res.hg != res.ag {
+            let w = if res.hg > res.ag { f.home } else { f.away };
+            let payroll: i64 = self.squad(w).iter().map(|&q| self.players[q].wage).sum();
+            self.pay(w, -(payroll * 4 / 100), "primes_joueurs", "Primes de victoire");
+        }
         // Joueurs : stats, fatigue, forme, cartons, blessures.
         for (p, m) in &out.minutes {
             let pl = &mut self.players[*p];
@@ -834,6 +886,16 @@ impl World {
 
     /// Fin de saison : propositions sportives, en attente de validation MFA (décision obligatoire, §14).
     fn end_season(&mut self) {
+        self.prepare_ceremony();
+        self.send_mail(&["mfa"], None, "Compétitions", &format!("Rapport de fin de saison {}", self.season), "Les classements sont arrêtés : les propositions de promotions et de relégations attendent votre validation.", vec![crate::deals::MailAct { label: "Ouvrir le centre MFA".into(), kind: "page".into(), arg: "mfa".into() }]);
+        for c in 0..self.clubs.len() {
+            if self.clubs[c].controlled {
+                let n = self.clubs[c].name.clone();
+                let t = self.standings(&self.clubs[c].division.clone(), &self.clubs[c].group.clone());
+                let rank = t.iter().position(|r| r.club == c).map(|i| i + 1).unwrap_or(0);
+                self.send_mail(&["president", "sporting_director", "coach"], Some(c), "Administratif", &format!("Rapport de fin de saison : {n}"), &format!("{n} termine {rank}e sur {}. Solde du club : {}.", t.len(), fws_core::Money(self.clubs[c].balance)), vec![crate::deals::MailAct { label: "Voir les finances".into(), kind: "page".into(), arg: "finances".into() }]);
+            }
+        }
         // Engagés européens de Miréva pour la saison suivante : King's League 1-2 LDC, 3-5 Europa League, 6 Conférence League.
         if let Some(d) = self.pyramid.divisions.iter().find(|d| d.level == 1).map(|d| d.id.clone()) {
             let t: Vec<ClubIdx> = self.standings(&d, "A").iter().map(|r| r.club).collect();
@@ -1112,19 +1174,52 @@ impl World {
                             .club
                             .map(|o| o != c && !self.clubs[o].controlled && self.clubs[o].country == "MIR" && self.level(o) >= lvl)
                             .unwrap_or(true)
-                        && pl.value(WorldDay(self.day), self.season) <= budget
+                        && self.market_value(p) <= budget
                 })
                 .min_by_key(|&p| {
                     (
-                        self.players[p].value(WorldDay(self.day), self.season),
+                        self.market_value(p),
                         self.players[p].uid.clone(),
                     )
                 });
             if let Some(p) = target {
-                let fee = self.players[p].value(WorldDay(self.day), self.season);
+                let fee = self.market_value(p);
                 let _ = self.execute_transfer(p, c, fee, "transfert");
             }
         }
+    }
+
+    /// Valeur marchande dans son contexte : division et réputation du club détenteur (D-46).
+    pub fn market_value(&self, p: PlayerIdx) -> i64 {
+        let v = self.players[p].value(WorldDay(self.day), self.season) as f64;
+        let (lvl, rep) = match self.players[p].club {
+            Some(c) => (self.level(c) as usize, self.clubs[c].reputation as f64),
+            None => (5, 50.0),
+        };
+        (v * generate::LEVEL_VALUE[lvl.clamp(1, 9)] * (0.9 + rep / 500.0)) as i64
+    }
+
+    /// Rang (0 = meilleur) du joueur dans l'effectif du club, par GEN.
+    pub fn rank_in(&self, c: ClubIdx, p: PlayerIdx) -> usize {
+        let g = self.players[p].gen();
+        self.squad(c).iter().filter(|&&q| q != p && self.players[q].gen() > g).count()
+    }
+
+    /// Salaire proposé à la signature (centimes par semaine).
+    pub fn signing_wage(&self, p: PlayerIdx, c: ClubIdx, years: i32) -> i64 {
+        generate::wage_quote(&self.players[p], self.level(c), self.clubs[c].reputation, WorldDay(self.day), self.rank_in(c, p), years)
+    }
+
+    /// Prix demandé par le club vendeur pour un acheteur donné.
+    pub fn asking_for(&self, p: PlayerIdx, buyer: ClubIdx) -> i64 {
+        let pl = &self.players[p];
+        let value = self.market_value(p);
+        let Some(seller) = pl.club else { return 0 };
+        let key = self.rank_in(seller, p) < 11;
+        let young = pl.age(WorldDay(self.day)) < 23 && pl.potential as i32 - pl.gen() as i32 >= 8;
+        let rich = self.clubs[seller].balance > 50_000_000_00;
+        let brich = self.clubs[buyer].balance > value * 3;
+        generate::asking_price(value, key, young, rich, pl.contract_end_year - self.season, brich)
     }
 
     pub fn execute_transfer(
@@ -1144,6 +1239,7 @@ impl World {
         let name = self.players[p].name.clone();
         let to_name = self.clubs[to].name.clone();
         if fee > 0 {
+            self.pay_sell_on(p, fee, to);
             self.pay(to, -fee, "transferts", &format!("Achat de {name}"));
             if let Some(f) = from {
                 self.pay(f, fee, "transferts", &format!("Vente de {name}"));
@@ -1152,7 +1248,7 @@ impl World {
         self.players[p].club = Some(to);
         self.players[p].contract_end_year =
             self.season + 1 + (self.day as i32 % params::MAX_CONTRACT_YEARS);
-        self.players[p].wage = generate::wage_for(self.players[p].gen(), self.level(to));
+        self.players[p].wage = self.signing_wage(p, to, self.players[p].contract_end_year - self.season);
         self.outbox.transfers.push(Transfer {
             day: self.day,
             player: p,
@@ -1180,16 +1276,8 @@ impl World {
         if !self.clubs[buyer].controlled {
             return Err("seul un club que vous présidez peut faire une offre".into());
         }
-        let value = self.players[p].value(WorldDay(self.day), self.season);
-        let key = self.players[p]
-            .club
-            .map(|c| {
-                let s = self.squad(c);
-                let (xi, _) = engine::pick_lineup(&s, &self.players, self.day, "4-4-2");
-                xi.contains(&p)
-            })
-            .unwrap_or(false);
-        let ask = if key { value * 13 / 10 } else { value };
+        let value = self.market_value(p);
+        let ask = self.asking_for(p, buyer);
         if self.players[p]
             .club
             .map(|c| self.clubs[c].controlled)
@@ -1266,7 +1354,7 @@ impl World {
         if !(1..=params::MAX_CONTRACT_YEARS as i32).contains(&years) {
             return Err(format!("durée de 1 à {} ans", params::MAX_CONTRACT_YEARS));
         }
-        let ask = generate::wage_for(self.players[p].gen(), self.level(c));
+        let ask = self.signing_wage(p, c, years);
         if wage * 10 < ask * 9 {
             return Err(format!("refus : le joueur demande au moins {} € par semaine", ask * 9 / 10 / 100));
         }
@@ -1403,6 +1491,16 @@ mod tests {
         for f in &w.fixtures {
             assert!(seen.insert((f.day, f.home)) && seen.insert((f.day, f.away)), "deux matchs le même jour");
         }
+        // Récompenses : nominés établis d'après les statistiques, choix du Directeur MFA, historique conservé.
+        let cer = w.ceremony.clone().expect("cérémonie préparée en fin de saison");
+        assert!(cer.awards.len() >= 12, "{} récompenses", cer.awards.len());
+        let ballon = cer.awards.iter().find(|a| a.key == "ballon").unwrap();
+        assert!(ballon.nominees.len() >= 3 && ballon.nominees[0].score >= ballon.nominees[1].score);
+        assert!(w.mails.iter().any(|m| m.roles.contains(&"mfa".to_string()) && m.category == "Récompenses"));
+        let msg = w.award_winner("ballon", 1).unwrap();
+        assert!(msg.contains("Ballon d'Or"), "{msg}");
+        assert!(w.award_history.iter().any(|r| r.award.contains("Ballon") && r.winner == ballon.nominees[1].name));
+        assert!(w.award_winner("ballon", 0).is_err(), "un lauréat ne se change pas");
         // Statistiques des jeunes (matchs artificiels).
         assert!(w.players.iter().any(|p| p.team != 0 && p.stats.apps > 20));
         assert!(
@@ -1451,6 +1549,81 @@ mod tests {
         assert!(r.stopped.starts_with("Décision obligatoire"));
         w.validate_promotions(&[]).unwrap();
         assert_eq!(w.season, 2029);
+    }
+
+    #[test]
+    fn market_values_and_wages_are_realistic_across_the_pyramid() {
+        let w = World::new(2027, fws_rules::official_pyramid(), &[], &[]);
+        let mut best: Vec<(u8, i64, i64, u8)> = vec![];
+        for lvl in [1u8, 5, 9] {
+            let p = (0..w.players.len())
+                .filter(|&p| w.players[p].team == 0 && w.players[p].club.is_some_and(|c| w.clubs[c].country == "MIR" && w.level(c) == lvl))
+                .max_by_key(|&p| w.players[p].gen()).unwrap();
+            let c = w.players[p].club.unwrap();
+            best.push((w.players[p].gen(), w.market_value(p) / 100, w.signing_wage(p, c, 3) / 100, lvl));
+        }
+        eprintln!("{best:?}");
+        assert!(best[0].1 > 10_000_000, "meilleur de King's League : {:?}", best[0]);
+        assert!(best[0].1 > best[1].1 * 5 && best[1].1 > best[2].1 * 3, "{best:?}");
+        assert!(best[0].2 > best[2].2 * 50, "salaires : {best:?}");
+        // Un jeune à fort potentiel vaut plus qu'un vétéran de même GEN.
+        let mut young = w.players[0].clone();
+        young.attrs = [80; 6];
+        young.potential = 92;
+        young.birth = (2027 - 19, 1, 1);
+        young.contract_end_year = 2031;
+        let mut old = young.clone();
+        old.birth = (2027 - 34, 1, 1);
+        old.potential = 80;
+        let d = fws_core::WorldDay(0);
+        assert!(young.value(d, 2027) > old.value(d, 2027) * 3);
+    }
+
+    #[test]
+    fn negotiated_transfer_updates_finances_squad_and_mailbox() {
+        let mut w = World::new(2027, fws_rules::official_pyramid(), &[], &[]);
+        let me = (0..w.clubs.len()).find(|&c| w.clubs[c].country == "MIR" && w.level(c) == 1).unwrap();
+        w.clubs[me].controlled = true;
+        w.clubs[me].balance = 500_000_000_00;
+        for c in 0..w.clubs.len() { if !w.clubs[c].controlled { w.clubs[c].balance = 800_000_000_00; } }
+        let p = (0..w.players.len())
+            .filter(|&p| w.players[p].team == 0 && w.players[p].club.is_some_and(|c| c != me && w.clubs[c].country == "MIR" && w.level(c) == 2))
+            .max_by_key(|&p| w.players[p].gen()).unwrap();
+        let seller = w.players[p].club.unwrap();
+        let (b0, s0, n0) = (w.clubs[me].balance, w.clubs[seller].balance, w.squad(me).len());
+        let id = w.open_buy(me, p).unwrap();
+        // Offre trop basse : refusée, le solde ne bouge pas.
+        let low = w.deal_offer(id, 1_000_00, 0, 0, None).unwrap();
+        assert!(low.contains("rejette") || low.contains("insuffisante"), "{low}");
+        assert_eq!(w.clubs[me].balance, b0);
+        // Offre au prix demandé : accord entre clubs, puis le joueur négocie.
+        let ask = w.deals.iter().find(|d| d.id == id).unwrap().ask;
+        w.deal_offer(id, ask, 0, 5, None).unwrap();
+        assert_eq!(w.deals.iter().find(|d| d.id == id).unwrap().stage, crate::deals::STAGE_PLAYER);
+        assert!(w.deal_contract(id, 100, 3, 0, 0).unwrap().contains("refuse"));
+        let want = w.negotiated_wage(p, me, 3);
+        w.deal_contract(id, want, 3, 1_000_000_00, 0).unwrap();
+        assert_eq!(w.players[p].club, Some(me));
+        assert_eq!(w.players[p].wage, want);
+        assert_eq!(w.clubs[me].balance, b0 - ask - 1_000_000_00);
+        assert_eq!(w.clubs[seller].balance, s0 + ask);
+        assert_eq!(w.squad(me).len(), n0 + 1);
+        assert!(w.mails.iter().any(|m| m.category == "Transferts" && m.subject.contains("Transfert conclu")));
+        // Revente avec pourcentage : l'ancien club perçoit 5 %.
+        assert!(w.sell_ons.contains(&(p, seller, 5)));
+        // Vente : le joueur est mis sur la liste, une offre arrive et se règle.
+        w.list_player(p, 1_000_000_00).unwrap();
+        for _ in 0..60 {
+            w.day += 1;
+            w.deals_tick();
+            if w.deals.iter().any(|d| d.selling && d.stage == 0 && d.player == p) { break; }
+        }
+        let d = w.deals.iter().find(|d| d.selling && d.stage == 0 && d.player == p).expect("une offre est reçue").clone();
+        assert!(w.mails.iter().any(|m| m.category == "Offres"));
+        let before = w.clubs[me].balance;
+        w.deal_sell_respond(d.id, "accept", 0).unwrap();
+        assert_eq!(w.players[p].club, d.other);
+        assert!(w.clubs[me].balance > before, "la vente est créditée");
     }
 
     #[test]

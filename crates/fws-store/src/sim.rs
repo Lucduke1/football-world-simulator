@@ -129,6 +129,7 @@ impl Store {
             .collect::<std::result::Result<_, _>>()?;
         drop(st);
         let mut w = World::new(seed, fws_rules::official_pyramid(), &clubs, &players);
+        w.welcome_all();
         self.save_world(&mut w)?;
         Ok(w)
     }
@@ -251,6 +252,19 @@ impl Store {
     }
 
     /// Totaux par nature pour un club (depuis le début).
+    /// Résumé d'une partie pour l'écran d'accueil : saison, jour, date de dernière sauvegarde, clubs contrôlés.
+    pub fn save_summary(&self) -> Option<(i32, i64, String, Vec<String>)> {
+        let row: Option<(i32, i64, String)> = self.conn.query_row("SELECT season, day, saved_at FROM sim_state WHERE id = 1", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).ok();
+        let (season, day, at) = row?;
+        let names: Vec<String> = self
+            .conn
+            .prepare("SELECT json_extract(c.value, '$.name') FROM sim_state, json_each(sim_state.state_json, '$.clubs') AS c WHERE sim_state.id = 1 AND json_extract(c.value, '$.controlled') = 1")
+            .ok()
+            .and_then(|mut st| st.query_map([], |r| r.get::<_, String>(0)).ok().map(|it| it.flatten().collect()))
+            .unwrap_or_default();
+        Some((season, day, at, names))
+    }
+
     pub fn ledger_totals(&self, club_uid: &str) -> Result<Vec<(String, i64)>> {
         let mut st = self.conn.prepare(
             "SELECT kind, sum(amount) FROM ledger WHERE club_uid = ?1 GROUP BY kind ORDER BY kind",

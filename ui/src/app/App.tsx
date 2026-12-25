@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, isTauri, type AppInfo, type WorldInfo } from "../ipc/api";
 import { sim, type SimStatus } from "../ipc/sim";
 import { PAGES } from "./pages";
 import { fr, type Role } from "../i18n/fr";
+import { Launcher } from "../features/home/Launcher";
 import { HomePage } from "../features/home/HomePage";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { ComingPage } from "../features/coming/ComingPage";
@@ -11,6 +12,7 @@ import { ImportPage } from "../features/import/ImportPage";
 import { Icon } from "../components/icons";
 import { GameCtx } from "../features/game/nav";
 import * as G from "../features/game/Pages";
+import * as D from "../features/game/Deals";
 
 export function App() {
   const [page, setPage] = useState("accueil");
@@ -21,6 +23,9 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<string | null>(null);
+  const [entered, setEntered] = useState(false);
+  const [dealId, setDealId] = useState<number | null>(null);
+  const [unread, setUnread] = useState(0);
   const [tick, setTick] = useState(0);
   const load = (k: string) => { try { return JSON.parse(localStorage.getItem(k) ?? "null"); } catch { return null; } };
   const [activeClub, setActiveClubS] = useState<string | null>(load("fws.activeClub"));
@@ -29,17 +34,21 @@ export function App() {
   const setActiveClub = (u: string) => { setActiveClubS(u); keep("fws.activeClub", u); };
   const setActivePlayer = (p: typeof activePlayer) => { setActivePlayerS(p); keep("fws.activePlayer", p); };
 
+  const roleRef = useRef<Role>("president");
+  roleRef.current = role;
   const refresh = useCallback(async () => {
     if (!isTauri()) return;
     try {
       const i = await api.appInfo();
       setInfo(i);
-      setStatus(i.world ? await sim.status() : null);
+      const stt = i.world ? await sim.status() : null;
+      setStatus(stt);
+      setUnread(stt?.started ? await sim.mailUnread(roleRef.current) : 0);
       setError(null);
       setTick((t) => t + 1);
     } catch (e) { setError(String(e)); }
   }, []);
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => { void refresh(); }, [refresh, role]);
 
   const go = (p: string, prm?: string) => { setPage(p); setParam(prm); setReport(null); };
   const advance = async (days: number, club: string | null = null) => {
@@ -56,7 +65,8 @@ export function App() {
   const blocked = !!status?.pending.length;
   const controlled = status?.controlled ?? [];
   const club = controlled.find(([u]) => u === activeClub)?.[0] ?? controlled[0]?.[0] ?? null;
-  const nextClub = role === "president" ? club : role === "player" ? activePlayer?.club_uid ?? null : null;
+  const clubRole = role === "president" || role === "sporting_director" || role === "coach";
+  const nextClub = clubRole ? club : role === "player" ? activePlayer?.club_uid ?? null : null;
 
   const body = () => {
     switch (page) {
@@ -64,16 +74,18 @@ export function App() {
       case "calendrier": return <G.Calendar />;
       case "championnats": return <G.Leagues />;
       case "competitions": return <G.Competitions />;
+      case "formation": return <G.Formation club={role === "president" || role === "coach" ? club : null} />;
       case "europe": return <G.Europe />;
       case "academie": return <G.Academy club={club} />;
       case "clubs": return <G.Clubs param={param} />;
       case "joueurs": return <G.Players param={param} />;
       case "entraineurs": return <G.Coaches />;
-      case "transferts": return <G.Transfers />;
-      case "finances": return <G.Finances />;
+      case "transferts": return <D.TransferMarket club={clubRole ? club : null} />;
+      case "messages": return <D.Mailbox club={clubRole ? club : null} />;
+      case "finances": return <G.Finances club={role === "president" ? club : null} />;
       case "actualites": return <G.NewsPage />;
       case "historique": return <G.History />;
-      case "mfa": return <G.Mfa />;
+      case "mfa": return <><G.Mfa /><D.AwardsPanel /></>;
       case "editeurs": return <G.Editors />;
       case "match": return <G.Match param={param} />;
       case "sauvegardes": return <SavesPage world={world} onChange={refresh} />;
@@ -83,18 +95,27 @@ export function App() {
     }
   };
 
+  if (!entered) {
+    return <Launcher info={info} role={role} refresh={refresh} onEnter={(o) => {
+      if (o?.role) setRole(o.role);
+      if (o?.club) setActiveClub(o.club);
+      setPage(o?.page ?? "accueil"); setParam(undefined); setEntered(true);
+    }} />;
+  }
+
   return (
-    <GameCtx.Provider value={{ status, role, tick, go, refresh, activeClub: club, setActiveClub, activePlayer, setActivePlayer }}>
+    <GameCtx.Provider value={{ status, role, tick, go, openDeal: setDealId, unread, refresh, activeClub: club, setActiveClub, activePlayer, setActivePlayer }}>
       <div className="shell">
         <aside className="sidebar" aria-label="Navigation principale">
           <div className="brand"><span className="logo">FWS</span>Miréva</div>
           <nav>
             {PAGES.map((p) => (
               <button key={p.id} className={"nav-item" + (p.id === page ? " active" : "")} onClick={() => go(p.id)} aria-current={p.id === page ? "page" : undefined}>
-                <span className="nav-icon"><Icon name={p.id} /></span><span>{p.label}</span>
+                <span className="nav-icon"><Icon name={p.id} /></span><span>{p.label}</span>{p.id === "messages" && unread > 0 && <span className="tag" style={{ marginLeft: "auto" }}>{unread}</span>}
               </button>
             ))}
           </nav>
+          <button className="btn" style={{ margin: "8px 12px" }} onClick={() => setEntered(false)}>☰ Menu principal</button>
           <div className="sidebar-foot">v{info?.version ?? "0.4.0"}</div>
         </aside>
         <div className="main">
@@ -106,7 +127,7 @@ export function App() {
             <label className="topbar-role"><span className="muted">Rôle</span>
               <select value={role} onChange={(e) => setRole(e.target.value as Role)}>{(Object.keys(fr.roles) as Role[]).map((r) => <option key={r} value={r}>{fr.roles[r]}</option>)}</select>
             </label>
-            {started && role === "president" && controlled.length > 0 && <select className="pill" value={club ?? ""} onChange={(e) => setActiveClub(e.target.value)} title="Club actif">{controlled.map(([u, n]) => <option key={u} value={u}>{n}</option>)}</select>}
+            {started && clubRole && controlled.length > 0 && <select className="pill" value={club ?? ""} onChange={(e) => setActiveClub(e.target.value)} title="Club actif">{controlled.map(([u, n]) => <option key={u} value={u}>{n}</option>)}</select>}
             {started && role === "player" && (activePlayer ? <span className="pill" title="Joueur incarné">{activePlayer.name}</span> : <button className="link" onClick={() => go("joueurs")}>Choisir un joueur à incarner</button>)}
             <div className="time">
               {busy ? <button className="btn" onClick={() => void sim.cancel()}>Interrompre</button> : <>
@@ -126,6 +147,7 @@ export function App() {
           <main className="content"><div className="grid">{body()}</div></main>
         </div>
       </div>
+      {dealId !== null && <D.DealModal id={dealId} onClose={() => { setDealId(null); void refresh(); }} />}
     </GameCtx.Provider>
   );
 }

@@ -6,7 +6,10 @@
 
 pub mod academy;
 pub mod engine;
+pub mod awards;
+pub mod deals;
 pub mod euro;
+pub mod lineup;
 pub mod world_base;
 pub mod mfa;
 pub mod generate;

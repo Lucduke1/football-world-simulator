@@ -3,6 +3,7 @@
 
 use crate::model::*;
 use crate::names;
+use fws_core::WorldDay;
 use crate::params;
 use fws_rng::{Stream, WorldSeed};
 use fws_rules::Pyramid;
@@ -121,6 +122,35 @@ pub fn wage_for(gen: u8, level: u8) -> i64 {
     (base * [0.0, 1.9, 1.4, 0.75, 0.3, 0.18, 0.12, 0.08, 0.055, 0.045][level as usize]) as i64
 }
 
+/// Facteur de division : une valeur ou un salaire s'applique à l'échelle du club.
+pub const LEVEL_VALUE: [f64; 10] = [0.0, 1.15, 1.0, 0.8, 0.6, 0.45, 0.33, 0.24, 0.17, 0.12];
+
+/// Salaire hebdomadaire (centimes) d'un joueur donné dans un club donné (D-46, provisoire) :
+/// GEN, potentiel, âge, notoriété, statut dans l'effectif (rang parmi les joueurs de son poste), contrat.
+pub fn wage_quote(p: &Player, level: u8, rep: u8, day: WorldDay, rank_in_squad: usize, years: i32) -> i64 {
+    let base = wage_for(p.gen(), level) as f64;
+    let age = p.age(day) as f64;
+    let pot = (p.potential as f64 - p.gen() as f64).max(0.0);
+    let young = if age < 23.0 { 1.0 + pot / 60.0 } else { 1.0 };
+    let old = if age > 32.0 { 0.85 } else { 1.0 };
+    let star = 1.0 + (p.fame() - 60.0).max(0.0) / 100.0 * 1.5;
+    let status = match rank_in_squad { 0..=10 => 1.0, 11..=17 => 0.8, _ => 0.6 };
+    let club = 0.8 + rep as f64 / 250.0;
+    let term = 1.0 + (years.clamp(1, 6) - 3) as f64 * 0.02;
+    (base * young * old * star * status * club * term) as i64
+}
+
+/// Prix demandé par le club vendeur : valeur × contexte (joueur clé, jeune talent, situation, contrat).
+pub fn asking_price(value: i64, key: bool, young_talent: bool, seller_rich: bool, years_left: i32, buyer_rich: bool) -> i64 {
+    let mut k: f64 = 1.0;
+    if key { k += 0.30; }
+    if young_talent { k += 0.15; }
+    if seller_rich { k += 0.10; }
+    if buyer_rich { k += 0.08; }
+    if years_left <= 0 { k -= 0.6; } else if years_left == 1 { k -= 0.25; }
+    (value as f64 * k.max(0.2)) as i64
+}
+
 /// Répartition du poste pour un effectif de 25 : 3 G, 8 défenseurs, 8 milieux, 6 attaquants.
 pub const SQUAD_POS: [Pos; 25] = [
     Pos::G,
@@ -220,7 +250,7 @@ pub fn build(
                     capacity,
                     colors,
                     reputation: rep,
-                    balance: params::tv_monthly(lvl) * 8,
+                    balance: params::tv_monthly(lvl) * 16,
                     controlled,
                     coach: Coach {
                         name: coach.clone().unwrap_or_else(|| names::person(&mut s)),
@@ -240,6 +270,8 @@ pub fn build(
                     country: "MIR".into(),
                     gen_range: None,
                     academy: 50,
+                    lineups: vec![],
+                    active_lineup: 0,
                 });
             }
         }

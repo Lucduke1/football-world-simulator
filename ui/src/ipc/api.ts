@@ -14,7 +14,7 @@ export interface WorldInfo {
 }
 export interface AppInfo { version: string; worlds_dir: string; sandboxes_dir: string; log_path: string; world: WorldInfo | null }
 export type Folder = "worlds" | "sandboxes";
-export interface WorldFile { file_name: string; folder: Folder; world_name: string | null; provenance: string | null }
+export interface WorldFile { file_name: string; folder: Folder; world_name: string | null; provenance: string | null; season: number | null; date: string | null; saved_at: string | null; clubs: string[] }
 export type SnapshotKind = "auto" | "restore" | "trash";
 export interface Manifest {
   id: string; kind: SnapshotKind; label: string; created_at_utc: string; created_unix: number;
@@ -51,6 +51,7 @@ export const api = {
   listWorlds: () => invoke<WorldFile[]>("list_worlds"),
   createWorld: (name: string, seed: number) => invoke<WorldInfo>("create_world", { name, seed }),
   openWorld: (fileName: string, folder: Folder) => invoke<WorldInfo>("open_world", { fileName, folder }),
+  deleteWorld: (fileName: string, folder: Folder) => invoke<string>("delete_world", { fileName, folder }),
   closeWorld: () => invoke<void>("close_world"),
   renameWorld: (newName: string, role: string) => invoke<WorldInfo>("rename_world", { newName, role }),
   editLog: () => invoke<EditEntry[]>("edit_log"),

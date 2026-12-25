@@ -46,6 +46,32 @@ impl Pos {
             _ => return None,
         })
     }
+    /// Coefficient d'adaptation d'un joueur de poste naturel `self` aligné au poste `slot` (D-48, provisoire).
+    pub fn fit(self, slot: Pos) -> f64 {
+        use Pos::*;
+        if self == slot {
+            return 1.0;
+        }
+        if self == G || slot == G {
+            return 0.45;
+        }
+        let near = |a: Pos, b: Pos| {
+            matches!(
+                (a, b),
+                (DD, DG) | (DC, DD) | (DC, DG) | (DC, MDC) | (MDC, MC) | (MC, MOC) | (MOC, AD) | (MOC, AG)
+                    | (MOC, BU) | (AD, AG) | (AD, BU) | (AG, BU) | (DD, AD) | (DG, AG) | (DD, MC) | (DG, MC) | (MDC, DD) | (MDC, DG)
+            )
+        };
+        if near(self, slot) || near(slot, self) {
+            0.93
+        } else if self.line() == slot.line() {
+            0.85
+        } else if (self.line() as i8 - slot.line() as i8).abs() == 1 {
+            0.72
+        } else {
+            0.55
+        }
+    }
     pub fn label(self) -> &'static str {
         match self {
             Pos::G => "G",
@@ -119,6 +145,24 @@ pub struct Club {
     /// Qualité du centre de formation (1–99).
     #[serde(default = "fifty")]
     pub academy: u8,
+    /// Compositions enregistrées (club contrôlé) ; `active_lineup` est celle qui sert aux matchs.
+    #[serde(default)]
+    pub lineups: Vec<Lineup>,
+    #[serde(default)]
+    pub active_lineup: usize,
+}
+
+/// Composition tactique enregistrée : onze avec leur poste, remplaçants, capitaine et tireurs.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Lineup {
+    pub name: String,
+    pub formation: String,
+    pub xi: Vec<(String, Pos)>,
+    pub bench: Vec<String>,
+    pub captain: Option<String>,
+    pub penalties: Option<String>,
+    pub free_kicks: Option<String>,
+    pub corners: Option<String>,
 }
 
 fn mir() -> String {
@@ -207,25 +251,40 @@ impl Player {
         }
         a
     }
-    /// Valeur marchande provisoire, en centimes.
+    /// Note moyenne de la saison (0 si aucun match).
+    pub fn avg_rating(&self) -> f64 {
+        if self.stats.apps == 0 { 0.0 } else { self.stats.rating_sum as f64 / self.stats.apps as f64 / 10.0 }
+    }
+    /// Notoriété 0–100 : niveau, buts en carrière, régularité (provisoire, D-46).
+    pub fn fame(&self) -> f64 {
+        let g = self.gen() as f64;
+        let career = (self.career_goals as f64 / 4.0 + self.career_apps as f64 / 12.0).min(30.0);
+        ((g - 40.0).max(0.0) * 1.1 + career).min(100.0)
+    }
+    /// Valeur marchande en centimes, hors contexte du club (D-46, provisoire) :
+    /// GEN (courbe exponentielle), potentiel et âge, poste, performances, contrat, notoriété.
     pub fn value(&self, day: WorldDay, season_year: i32) -> i64 {
         let g = self.gen() as f64;
         let age = self.age(day) as f64;
         let pot = self.potential as f64;
-        let base = ((g - 40.0).max(0.0) / 10.0).exp() * 40_000.0;
-        let youth = if age < 24.0 {
-            1.0 + (pot - g).max(0.0) / 25.0
-        } else {
-            1.0
+        let base = ((g - 40.0) * 0.145).exp() * 100_000.0;
+        let youth = if age < 24.0 { 1.0 + (pot - g).max(0.0) / 18.0 * (24.0 - age) / 8.0 } else { 1.0 };
+        let old = if age > 29.0 { (1.0 - (age - 29.0) * 0.11).max(0.12) } else { 1.0 };
+        let pos = match self.pos {
+            Pos::G => 0.75,
+            Pos::DC | Pos::DD | Pos::DG => 0.9,
+            Pos::MDC | Pos::MC => 1.0,
+            Pos::MOC | Pos::AD | Pos::AG => 1.1,
+            Pos::BU => 1.15,
         };
-        let old = if age > 29.0 {
-            (1.0 - (age - 29.0) * 0.12).max(0.15)
-        } else {
-            1.0
-        };
-        let contract =
-            ((self.contract_end_year - season_year).clamp(0, 5) as f64 * 0.12 + 0.5).min(1.0);
-        (base * youth * old * contract * 100.0) as i64
+        let perf = if self.stats.apps >= 5 {
+            let gpm = self.stats.goals as f64 / self.stats.apps as f64;
+            (1.0 + (self.avg_rating() - 6.5) * 0.08 + gpm * 0.1).clamp(0.85, 1.3)
+        } else { 1.0 };
+        let contract = ((self.contract_end_year - season_year).clamp(0, 5) as f64 * 0.1 + 0.5).min(1.0);
+        let fame = 1.0 + (self.fame() - 40.0).max(0.0) / 100.0 * 0.6;
+        let old_fame = if age > 31.0 { 1.0 + (self.fame() - 70.0).max(0.0) / 100.0 } else { 1.0 };
+        (base * youth * old * old_fame * pos * perf * contract * fame * 100.0) as i64
     }
 }
 

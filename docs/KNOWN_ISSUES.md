@@ -29,3 +29,10 @@
 - Clubs étrangers : attributs et nationalités estimés (colonne « Remarques » du fichier) ; non officiel.
 - Pages Europe/Académie : compilées et typées, mais non vérifiées par capture dans l'application réelle.
 - Les feuilles Contrats, Finances, Droits TV et tactiques d'entraîneurs du fichier Osiris ne sont pas encore lues par le jeu.
+
+## V0.9 — limites connues
+- Vérification dans l'application réelle faite avant les derniers correctifs ; non revérifiés visuellement : signature complète, actions de la messagerie, panneau des récompenses, suppression depuis le lanceur.
+- Droits par rôle appliqués côté serveur uniquement sur les nouvelles commandes (négociations, compositions, récompenses) ; anciennes commandes restreintes par l'interface.
+- Pas de tests automatiques dédiés pour compositions sauvegardées, malus hors poste, droits par rôle, persistance des messages/négociations.
+- Audit complet du cahier des charges (point 8) non terminé.
+- Primes de performance comptées dans l'offre du joueur mais pas versées ; prime de signature versée à la signature.

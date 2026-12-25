@@ -11,6 +11,18 @@ pub struct Side<'a> {
     pub players: &'a [Player],
     pub coach_quality: u8,
     pub home: bool,
+    /// Poste occupé par chaque titulaire (même ordre que `lineup`) ; vide = poste naturel.
+    pub slots: Vec<Pos>,
+    pub captain: Option<PlayerIdx>,
+    pub penalty_taker: Option<PlayerIdx>,
+    pub fk_taker: Option<PlayerIdx>,
+    pub corner_taker: Option<PlayerIdx>,
+}
+
+impl Side<'_> {
+    fn slot(&self, i: usize) -> Pos {
+        self.slots.get(i).copied().unwrap_or(self.players[self.lineup[i]].pos)
+    }
 }
 
 fn eff(p: &Player, a: usize) -> f64 {
@@ -28,9 +40,19 @@ struct Strength {
 }
 
 fn strength(side: &Side) -> Strength {
-    let ps: Vec<&Player> = side.lineup.iter().map(|&i| &side.players[i]).collect();
-    let avg = |f: &dyn Fn(&Player) -> f64, filter: &dyn Fn(&Player) -> bool| {
-        let v: Vec<f64> = ps.iter().filter(|p| filter(p)).map(|p| f(p)).collect();
+    // (joueur, poste occupé, coefficient d'adaptation au poste)
+    let ps: Vec<(&Player, Pos, f64)> = side
+        .lineup
+        .iter()
+        .enumerate()
+        .map(|(i, &p)| {
+            let pl = &side.players[p];
+            let slot = side.slot(i);
+            (pl, slot, pl.pos.fit(slot))
+        })
+        .collect();
+    let avg = |f: &dyn Fn(&Player) -> f64, filter: &dyn Fn(Pos) -> bool| {
+        let v: Vec<f64> = ps.iter().filter(|(_, s, _)| filter(*s)).map(|(p, _, k)| f(p) * k).collect();
         if v.is_empty() {
             40.0
         } else {
@@ -39,22 +61,30 @@ fn strength(side: &Side) -> Strength {
     };
     let coach = 1.0 + (side.coach_quality as f64 - 50.0) / 500.0;
     let home = if side.home { 1.04 } else { 1.0 };
-    let m = coach * home;
+    let lead = if side.captain.is_some_and(|c| side.lineup.contains(&c)) { 1.005 } else { 1.0 };
+    let m = coach * home * lead;
     Strength {
         attack: m * avg(
             &|p| 0.35 * eff(p, 1) + 0.25 * eff(p, 3) + 0.2 * eff(p, 0) + 0.2 * eff(p, 2),
-            &|p| p.pos.line() >= 2,
+            &|s| s.line() >= 2,
         ),
         mid: m * avg(
             &|p| 0.5 * eff(p, 2) + 0.25 * eff(p, 3) + 0.25 * eff(p, 5),
-            &|p| p.pos.line() == 2 || p.pos.line() == 1,
+            &|s| s.line() == 2 || s.line() == 1,
         ),
         defense: m * avg(
             &|p| 0.6 * eff(p, 4) + 0.25 * eff(p, 5) + 0.15 * eff(p, 0),
-            &|p| p.pos.line() <= 2 && p.pos != Pos::G,
+            &|s| s.line() <= 2 && s != Pos::G,
         ),
-        keeper: m * avg(&|p| 0.6 * eff(p, 4) + 0.4 * eff(p, 5), &|p| p.pos == Pos::G),
+        keeper: m * avg(&|p| 0.6 * eff(p, 4) + 0.4 * eff(p, 5), &|s| s == Pos::G),
     }
+}
+
+fn home_side_fk(home: &Side, away: &Side, h: bool) -> Option<PlayerIdx> {
+    if h { home.fk_taker } else { away.fk_taker }
+}
+fn home_side_corner(home: &Side, away: &Side, h: bool) -> Option<PlayerIdx> {
+    if h { home.corner_taker } else { away.corner_taker }
 }
 
 fn weighted(s: &mut Stream, items: &[(PlayerIdx, f64)]) -> Option<PlayerIdx> {
@@ -155,7 +185,8 @@ pub fn play(
                             1 => 0.35,
                             _ => 0.0,
                         };
-                        (p, w * pl.attrs[1] as f64)
+                        let fk = if Some(p) == home_side_fk(home, away, h) { 1.3 } else { 1.0 };
+                        (p, w * pl.attrs[1] as f64 * fk)
                     })
                     .collect();
                 let Some(shooter) = weighted(rng, &shooters) else {
@@ -193,6 +224,7 @@ pub fn play(
                                 (
                                     p,
                                     home.players[p].attrs[2] as f64
+                                        * if Some(p) == home_side_corner(home, away, h) { 1.4 } else { 1.0 }
                                         * if home.players[p].pos.line() >= 2 {
                                             2.0
                                         } else {
@@ -432,8 +464,15 @@ pub fn play(
             };
             if th == ta {
                 let (mut ph, mut pa) = (0u8, 0u8);
-                let taker_h: Vec<PlayerIdx> = on_h.clone();
-                let taker_a: Vec<PlayerIdx> = on_a.clone();
+                let mut taker_h: Vec<PlayerIdx> = on_h.clone();
+                let mut taker_a: Vec<PlayerIdx> = on_a.clone();
+                for (t, side) in [(&mut taker_h, home), (&mut taker_a, away)] {
+                    if let Some(pt) = side.penalty_taker {
+                        if let Some(i) = t.iter().position(|&x| x == pt) {
+                            t.swap(0, i);
+                        }
+                    }
+                }
                 let mut k = 0usize;
                 loop {
                     for (h, takers) in [(true, &taker_h), (false, &taker_a)] {

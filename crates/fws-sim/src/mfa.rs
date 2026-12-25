@@ -172,6 +172,7 @@ impl World {
         let n = self.clubs[c].name.clone();
         if on {
             self.news("Clubs", &format!("Rachat : {n} change de propriétaire"), "Le groupe Genestet prend le contrôle du club.");
+            self.welcome(c);
         } else {
             self.news("Clubs", &format!("{n} est cédé"), "Le groupe Genestet quitte le club.");
         }

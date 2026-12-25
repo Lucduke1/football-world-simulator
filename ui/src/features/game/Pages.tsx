@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { FORMATIONS, sim, ATTR_LABELS, type ClubRow, type FixtureOut, type MatchDetail, type PlayerOut, type SimStatus } from "../../ipc/sim";
 import { Card, Gen, Msg, Pager, Table, useLoad } from "../../components/ui";
 import { useGame } from "./nav";
+import { AwardsList } from "./Deals";
 
-const NotStarted = () => {
+export const NotStarted = () => {
   const { go } = useGame();
   return <Card wide title="Simulation non démarrée"><p className="muted">Ouvrez un monde puis lancez la simulation depuis l'Accueil.</p><button className="btn" onClick={() => go("accueil")}>Aller à l'Accueil</button></Card>;
 };
@@ -211,7 +212,6 @@ export function Players({ param }: { param?: string }) {
 }
 
 export function PlayerCard({ p, role, controlled, onClub, onChange }: { p: PlayerOut; role: string; controlled: [string, string][]; onClub: (uid: string) => void; onChange: (p: PlayerOut) => void }) {
-  const [fee, setFee] = useState("");
   const [buyer, setBuyer] = useState(controlled[0]?.[0] ?? "");
   const [attrs, setAttrs] = useState<number[]>(p.attrs);
   const [pot, setPot] = useState(p.potential);
@@ -220,7 +220,7 @@ export function PlayerCard({ p, role, controlled, onClub, onChange }: { p: Playe
   const [wage, setWage] = useState("");
   useEffect(() => { setAttrs(p.attrs); setPot(p.potential); setMsg(null); }, [p.uid]);
   const mineOwned = controlled.some(([u]) => u === p.club_uid);
-  const { setActivePlayer } = useGame();
+  const { setActivePlayer, openDeal } = useGame();
   const act = async (f: () => Promise<any>, ok?: string) => { try { const r = await f(); setMsg({ ok: true, text: typeof r === "string" ? r : ok ?? "Fait." }); } catch (e) { setMsg({ ok: false, text: String(e) }); } };
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [p.uid]);
@@ -247,11 +247,10 @@ export function PlayerCard({ p, role, controlled, onClub, onChange }: { p: Playe
         </dl>
         <div>{ATTR_LABELS.map((l, i) => { const v = p.attrs[i]; const k = v >= 80 ? "a" : v >= 70 ? "b" : v >= 55 ? "c" : "d"; return <div key={l} className="attr"><span>{l}</span><div className="bar"><div style={{ width: `${v}%` }} /></div><span className={"mono v-" + k}>{v}</span></div>; })}</div>
       </div>
-      {role === "president" && !mineOwned && controlled.length > 0 && (
+      {(role === "president" || role === "sporting_director") && !mineOwned && controlled.length > 0 && (
         <div className="form">
           <select value={buyer} onChange={(e) => setBuyer(e.target.value)}>{controlled.map(([u, n]) => <option key={u} value={u}>{n}</option>)}</select>
-          <label>Offre (€)<input value={fee} onChange={(e) => setFee(e.target.value.replace(/\D/g, ""))} inputMode="numeric" /></label>
-          <button className="btn primary" disabled={!fee} onClick={() => act(() => sim.offer(p.uid, buyer, Number(fee)))}>Faire une offre</button>
+          <button className="btn primary" onClick={() => act(async () => { const id = await sim.dealOpen(role, buyer, p.uid); openDeal(id); return "Négociation ouverte."; })}>Négocier ce joueur</button>
         </div>
       )}
       {role === "president" && mineOwned && (
@@ -272,7 +271,8 @@ export function PlayerCard({ p, role, controlled, onClub, onChange }: { p: Playe
         </div>
       )}
       {role === "player" && <div className="form"><button className="btn primary" onClick={() => { setActivePlayer({ uid: p.uid, name: p.name, club_uid: p.club_uid }); setMsg({ ok: true, text: `Vous incarnez ${p.name}.` }); }}>Incarner ce joueur</button></div>}
-      {role !== "president" && role !== "efl_manager" && role !== "player" && <p className="snap-meta">Offres et prêts : rôle Président ; édition : rôle EFL Manager.</p>}
+      {role !== "president" && role !== "sporting_director" && role !== "efl_manager" && role !== "player" && <p className="snap-meta">Négociations : rôles Président ou Directeur sportif ; édition : rôle EFL Manager.</p>}
+      <AwardsList kind="player" uid={p.uid} />
       <Msg m={msg} />
     </Card>
   );
@@ -323,6 +323,7 @@ export function Clubs({ param }: { param?: string }) {
         {sel && <PlayerCard p={sel} role={role} controlled={status.controlled} onClub={(u) => setUid(u)} onChange={(p) => { setSel(p); det.reload(); }} />}
         <Card title="Finances (totaux)"><Table rows={d.totals} cols={[{ head: "Nature", cell: (t) => KIND[t[0]] ?? t[0] }, { head: "Total", cell: (t) => t[1], className: "right" }]} /></Card>
         <Card title="Dernières opérations"><Table rows={d.ledger.slice(0, 20)} cols={[{ head: "Date", cell: (l) => l.date }, { head: "Libellé", cell: (l) => l.label }, { head: "Montant", cell: (l) => <span className={l.amount < 0 ? "error" : "ok"}>{(l.amount / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" })}</span>, className: "right" }]} /></Card>
+        <AwardsList kind="club" uid={d.club.uid} />
       </>
     );
   }
@@ -352,17 +353,55 @@ export function Transfers() {
 }
 
 // ---------- Finances ----------
-export function Finances() {
+const eur = (cents: number) => (cents / 100).toLocaleString("fr-FR", { maximumFractionDigits: 0 }) + " €";
+
+function Spark({ pts }: { pts: number[] }) {
+  if (pts.length < 2) return null;
+  const lo = Math.min(...pts), hi = Math.max(...pts), W = 560, H = 90;
+  const y = (v: number) => H - 8 - ((v - lo) / Math.max(1, hi - lo)) * (H - 16);
+  const d = pts.map((v, i) => `${i ? "L" : "M"}${(i / (pts.length - 1)) * W},${y(v)}`).join(" ");
+  return <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", maxWidth: 640, height: 100 }}><path d={d} fill="none" stroke="var(--accent, #3ddc97)" strokeWidth="2.5" /></svg>;
+}
+
+function ClubFinances({ club }: { club: string }) {
   const { status } = useGame();
-  const { go } = useGame();
+  const st = useLoad(() => sim.financeState(club), [status?.date, club]);
+  const d = st.data;
+  if (!d) return <p className="muted">Chargement…</p>;
+  const tile = (l: string, v: number, neg?: boolean) => <div className="stat"><small>{l}</small><b className={neg && v < 0 ? "error" : ""}>{eur(v)}</b></div>;
+  const cats = (rows: any[]) => <Table rows={rows} cols={[{ head: "Catégorie", cell: (r: any) => r.cat }, { head: "Saison " + d.season, cell: (r: any) => eur(r.cents), className: "right" }]} />;
+  return (
+    <>
+      <Card wide title={"Finances — " + d.club}>
+        <div className="stat-row">
+          {tile("Solde bancaire", d.balance, true)}{tile("Budget disponible", d.available)}{tile("Budget transferts", d.transfer_budget)}
+          {tile("Masse salariale / an", d.payroll_year)}{tile("Revenus (saison)", d.revenue)}{tile("Dépenses (saison)", d.expense)}{tile("Résultat", d.result, true)}
+        </div>
+        <p className="muted">Le budget de transferts est le quart du solde (règle utilisée aussi par les clubs gérés par l'IA). Masse salariale hebdomadaire : {eur(d.payroll_week)}.</p>
+        <h3>Évolution du solde</h3>
+        <Spark pts={d.evolution.map((e: any) => e.balance)} />
+      </Card>
+      <Card title="Revenus">{cats(d.revenues)}</Card>
+      <Card title="Dépenses">{cats(d.expenses)}</Card>
+      <Card wide title="Par saison"><Table rows={d.seasons} cols={[{ head: "Saison", cell: (r: any) => r.season }, { head: "Revenus", cell: (r: any) => eur(r.revenue), className: "right" }, { head: "Dépenses", cell: (r: any) => eur(r.expense), className: "right" }, { head: "Résultat", cell: (r: any) => <span className={r.result < 0 ? "error" : ""}>{eur(r.result)}</span>, className: "right" }]} /></Card>
+      <Card wide title="Historique des transactions"><Table rows={d.transactions} cols={[{ head: "Date", cell: (r: any) => r.date }, { head: "Nature", cell: (r: any) => r.kind }, { head: "Montant", cell: (r: any) => <span className={r.cents < 0 ? "error" : ""}>{eur(r.cents)}</span>, className: "right" }, { head: "Description", cell: (r: any) => r.label }]} /></Card>
+    </>
+  );
+}
+
+export function Finances({ club }: { club?: string | null }) {
+  const { status, go } = useGame();
   const list = useLoad(() => (status?.started ? sim.clubs("") : Promise.resolve([])), [status?.date]);
   if (!status?.started) return <NotStarted />;
   const rows = (list.data ?? []).slice().sort((a, b) => b.balance_cents - a.balance_cents);
   return (
-    <Card wide title="Finances des clubs">
-      <p className="muted">Barèmes provisoires (billetterie, droits TV, sponsors, salaires, primes) en attente de la décision D-20 ; chaque opération est inscrite au journal du club.</p>
-      <Table rows={rows} onRow={(c) => go("clubs", c.uid)} cols={[{ head: "Club", cell: (c) => c.name }, { head: "Division", cell: (c) => c.division }, { head: "Solde", cell: (c) => <span className={c.balance_cents < 0 ? "error" : ""}>{c.balance}</span>, className: "right" }]} />
-    </Card>
+    <>
+      {club ? <ClubFinances club={club} /> : <Card wide title="Finances de votre club"><p className="muted">Passez en rôle Président et choisissez un club contrôlé pour voir ses finances détaillées.</p></Card>}
+      <Card wide title="Finances des clubs">
+        <p className="muted">Barèmes provisoires (billetterie, abonnements, droits TV, sponsors, salaires, primes) ; chaque opération est inscrite au journal du club.</p>
+        <Table rows={rows} onRow={(c) => go("clubs", c.uid)} cols={[{ head: "Club", cell: (c) => c.name }, { head: "Division", cell: (c) => c.division }, { head: "Solde", cell: (c) => <span className={c.balance_cents < 0 ? "error" : ""}>{c.balance}</span>, className: "right" }]} />
+      </Card>
+    </>
   );
 }
 
@@ -581,7 +620,7 @@ function ClubHero({ status, active, clubs, next, go }: { status: SimStatus; acti
   );
 }
 
-const KIND: Record<string, string> = { billetterie: "Billetterie", droits_tv: "Droits TV", merchandising: "Produits dérivés", salaires: "Salaires", solde_initial: "Solde initial", sponsors: "Sponsors", injection: "Apports du propriétaire", primes: "Primes", transferts: "Transferts", indemnite: "Indemnités", amende: "Amendes" };
+const KIND: Record<string, string> = { abonnements: "Abonnements", staff: "Salaires du staff", infrastructures: "Entretien des infrastructures", primes_joueurs: "Primes et bonus", primes_europe: "Primes européennes", billetterie: "Billetterie", droits_tv: "Droits TV", merchandising: "Produits dérivés", salaires: "Salaires", solde_initial: "Solde initial", sponsors: "Sponsors", injection: "Apports du propriétaire", primes: "Primes", transferts: "Transferts", indemnite: "Indemnités", amende: "Amendes" };
 
 export function ZoneIcon({ k }: { k?: string }) {
   if (!k) return <span className="zone" />;
@@ -644,6 +683,113 @@ export function Academy({ club }: { club: string | null }) {
         <p className="muted">Les matchs de jeunes sont « artificiels » : seules les statistiques des joueurs sont conservées. À 20 ans, un joueur non promu quitte le club.</p>
       </Card>
       {[19, 17].map((t) => <Card key={t} wide title={"U" + t}><Table rows={d.players.filter((p: any) => p.team === t)} cols={cols(d.controlled)} /></Card>)}
+    </>
+  );
+}
+
+
+// ---------- Formation (composition tactique) ----------
+export function Formation({ club }: { club: string | null }) {
+  const { status, role } = useGame();
+  const [tick, setTick] = useState(0);
+  const st = useLoad(() => (status?.started && club ? sim.lineupState(club) : Promise.resolve(null)), [status?.date, club, tick]);
+  const [lu, setLu] = useState<any>(null);
+  const [sel, setSel] = useState<number | null>(null);
+  const [msg, setMsg] = useState("");
+  const d = st.data;
+  useEffect(() => { if (d) { setLu(d.current); setSel(null); } }, [d]);
+  if (!status?.started) return <NotStarted />;
+  if (!club) return <Card wide title="Formation"><p>Cette page est réservée aux rôles <strong>Président</strong> et <strong>Entraîneur</strong> : choisissez un club contrôlé dans la barre du haut.</p></Card>;
+  if (!d || !lu) return null;
+  const byUid: Record<string, any> = Object.fromEntries(d.squad.map((p: any) => [p.uid, p]));
+  const xi: [string, string][] = lu.xi;
+  const inXi = new Set(xi.map((x) => x[0]));
+  const bench: string[] = lu.bench;
+  const rows = (() => {
+    const counts = [1, ...String(lu.formation).split("-").map(Number)];
+    const out: number[][] = []; let k = 0;
+    for (const n of counts) { out.push(Array.from({ length: n }, (_, i) => k + i)); k += n; }
+    return out;
+  })();
+  const upd = (patch: any) => setLu({ ...lu, ...patch });
+  const place = (uid: string) => {
+    if (sel === null) { // sans poste choisi : bascule remplaçant
+      if (inXi.has(uid)) return;
+      upd({ bench: bench.includes(uid) ? bench.filter((b) => b !== uid) : bench.length < 9 ? [...bench, uid] : bench });
+      return;
+    }
+    const n = xi.map((x) => [...x] as [string, string]);
+    const cur = n.findIndex((x) => x[0] === uid);
+    if (cur >= 0) { const t = n[sel][0]; n[sel][0] = uid; n[cur][0] = t; }
+    else n[sel][0] = uid;
+    upd({ xi: n, bench: bench.filter((b) => b !== uid) });
+    setSel(null);
+  };
+  const clickSlot = (i: number) => {
+    if (sel === null) return setSel(i);
+    if (sel === i) return setSel(null);
+    const n = xi.map((x) => [...x] as [string, string]);
+    const t = n[sel][0]; n[sel][0] = n[i][0]; n[i][0] = t;
+    upd({ xi: n }); setSel(null);
+  };
+  const changeFormation = (f: string) => {
+    const slots: string[] = d.slots[f];
+    const pool = xi.map((x) => byUid[x[0]]);
+    const used = new Set<string>();
+    const n: [string, string][] = slots.map((s) => {
+      const best = pool.filter((p) => !used.has(p.uid) && (s === "G") === (p.pos === "G")).sort((a, b) => b.fit[s] * b.gen - a.fit[s] * a.gen)[0] ?? pool.find((p) => !used.has(p.uid));
+      used.add(best.uid);
+      return [best.uid, s];
+    });
+    upd({ formation: f, xi: n });
+  };
+  const act = async (f: () => Promise<any>, ok?: string) => { try { const r = await f(); setMsg(ok ?? (typeof r === "string" ? r : "Fait.")); } catch (e) { setMsg(String(e)); } setTick((t) => t + 1); };
+  const pickRole = (key: string, label: string) => (
+    <label className="field"><span>{label}</span>
+      <select value={lu[key] ?? ""} onChange={(e) => upd({ [key]: e.target.value || null })}>
+        <option value="">—</option>{xi.map((x) => <option key={x[0]} value={x[0]}>{byUid[x[0]]?.name}</option>)}
+      </select></label>
+  );
+  const status_of = (p: any) => inXi.has(p.uid) ? "Titulaire" : bench.includes(p.uid) ? "Remplaçant" : "Tribune";
+  return (
+    <>
+      <Card wide title={"Formation — " + d.club}>
+        <div className="form">
+          <label className="field"><span>Dispositif</span><select value={lu.formation} onChange={(e) => changeFormation(e.target.value)}>{d.formations.map((f: string) => <option key={f}>{f}</option>)}</select></label>
+          <label className="field"><span>Nom de la composition</span><input value={lu.name} onChange={(e) => upd({ name: e.target.value })} /></label>
+          <button className="btn" onClick={() => void sim.lineupAuto(club, lu.formation).then((l) => { setLu(l); setMsg("Composition automatique proposée (non enregistrée)."); })}>Composition auto</button>
+          <button className="btn primary" onClick={() => void act(() => sim.lineupSave(role, club, lu))}>Enregistrer et activer</button>
+        </div>
+        {msg && <p className="confirm">{msg}</p>}
+        <p className="muted">Cliquez un poste sur le terrain puis un joueur de la liste pour le placer (ou un autre poste pour échanger). Sans poste choisi, cliquer un joueur le met sur le banc. Un joueur hors de son poste naturel perd en efficacité (pourcentage affiché).</p>
+        <div className="pitch" style={{ position: "relative", background: "linear-gradient(#1c6b3a,#175a30)", borderRadius: 12, padding: "12px 8px", margin: "12px 0", display: "flex", flexDirection: "column-reverse", gap: 10, minHeight: 440 }}>
+          {rows.map((r, ri) => (
+            <div key={ri} style={{ display: "flex", justifyContent: "space-around", alignItems: "center" }}>
+              {r.map((i) => { const p = byUid[xi[i]?.[0]]; const slot = xi[i]?.[1]; const fit = p ? p.fit[slot] : 100; return (
+                <button key={i} onClick={() => clickSlot(i)} style={{ minWidth: 92, padding: "6px 8px", borderRadius: 10, border: sel === i ? "2px solid #ffd54a" : "1px solid rgba(255,255,255,.35)", background: "rgba(0,0,0,.45)", color: "#fff", cursor: "pointer", textAlign: "center" }}>
+                  <div style={{ fontSize: 11, opacity: .8 }}>{slot}</div>
+                  <div style={{ fontWeight: 700, fontSize: 13 }}>{p ? p.name.split(" ").slice(-1)[0] : "—"}</div>
+                  <div style={{ fontSize: 11 }}>{p ? `GEN ${p.gen}` : ""}{fit < 100 ? <span style={{ color: "#ffb74d" }}> · {fit}%</span> : null}{p && (p.injured || p.suspended) ? " ⚠" : ""}</div>
+                  {lu.captain === p?.uid && <span title="Capitaine"> ©</span>}
+                </button>); })}
+            </div>
+          ))}
+        </div>
+        <div className="form">{pickRole("captain", "Capitaine")}{pickRole("penalties", "Penalties")}{pickRole("free_kicks", "Coups francs")}{pickRole("corners", "Corners")}</div>
+      </Card>
+      <Card wide title="Effectif">
+        <Table rows={d.squad.slice().sort((a: any, b: any) => (inXi.has(b.uid) ? 1 : 0) - (inXi.has(a.uid) ? 1 : 0) || b.gen - a.gen)} onRow={(p: any) => place(p.uid)} cols={[
+          { head: "Joueur", cell: (p: any) => p.name }, { head: "Poste", cell: (p: any) => p.pos }, { head: "Secondaires", cell: (p: any) => p.alt.length ? p.alt.join(", ") : "—" }, { head: "GEN", cell: (p: any) => p.gen }, { head: "POT", cell: (p: any) => p.potential },
+          { head: "Forme", cell: (p: any) => p.form }, { head: "Fatigue", cell: (p: any) => p.fatigue },
+          { head: "Statut", cell: (p: any) => status_of(p) },
+          { head: "Disponibilité", cell: (p: any) => p.injured ? <span className="error">Blessé</span> : p.suspended ? <span className="error">Suspendu</span> : "Disponible" },
+          { head: "Sur le terrain", cell: (p: any) => { const x = xi.find((q) => q[0] === p.uid); return x ? x[1] : "—"; } },
+        ]} />
+      </Card>
+      <Card wide title="Compositions enregistrées">
+        {d.saved.length === 0 ? <p className="muted">Aucune pour l'instant : l'équipe est composée automatiquement tant que vous n'en enregistrez pas.</p> :
+          <div className="form">{d.saved.map((n: string) => <span key={n} className="chip">{n}{d.active === n ? " (active)" : ""} <button className="link" onClick={() => void act(() => sim.lineupActivate(club, n), "Composition activée.")}>activer</button> <button className="link" onClick={() => void act(() => sim.lineupDelete(club, n), "Composition supprimée.")}>supprimer</button></span>)}</div>}
+      </Card>
     </>
   );
 }

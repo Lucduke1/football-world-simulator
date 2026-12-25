@@ -97,6 +97,11 @@ struct WorldFile {
     /// Nom du monde lu dans le fichier (sans migration) ; `None` si illisible.
     world_name: Option<String>,
     provenance: Option<String>,
+    /// Partie commencée : saison, date, dernière sauvegarde (UTC) et clubs contrôlés.
+    season: Option<i32>,
+    date: Option<String>,
+    saved_at: Option<String>,
+    clubs: Vec<String>,
 }
 
 #[tauri::command]
@@ -125,8 +130,14 @@ fn list_worlds(state: State<AppState>) -> CmdResult<Vec<WorldFile>> {
         for entry in std::fs::read_dir(state.folder(folder)).map_err(|e| fail(&state, e))? {
             let p = entry.map_err(|e| fail(&state, e))?.path();
             if p.is_file() && p.extension().and_then(|e| e.to_str()) == Some("fws") {
-                let info = Store::open_raw(&p).and_then(|s| s.world()).ok();
+                let raw = Store::open_raw(&p).ok();
+                let info = raw.as_ref().and_then(|s| s.world().ok());
+                let sum = raw.as_ref().and_then(|s| s.save_summary());
                 out.push(WorldFile {
+                    season: sum.as_ref().map(|x| x.0),
+                    date: sum.as_ref().map(|x| fws_core::WorldDay(x.1).to_civil().to_string()),
+                    saved_at: sum.as_ref().map(|x| x.2.clone()),
+                    clubs: sum.map(|x| x.3).unwrap_or_default(),
                     file_name: p.file_name().unwrap().to_string_lossy().into(),
                     folder,
                     world_name: info.as_ref().map(|w| w.name.clone()),
@@ -181,6 +192,33 @@ fn open_store(state: &AppState, path: &std::path::Path) -> Result<Store, String>
 }
 
 /// Crée un monde de développement. Le monde officiel n'est pas créable avant la V0.3 (§8, §121).
+/// « Supprime » une partie : le fichier est déplacé dans le dossier Corbeille (jamais détruit, D-23).
+#[tauri::command]
+fn delete_world(state: State<AppState>, file_name: String, folder: Folder) -> CmdResult<String> {
+    let name = std::path::Path::new(&file_name).file_name().and_then(|n| n.to_str()).ok_or("nom invalide")?.to_string();
+    let src = state.folder(folder).join(&name);
+    if !src.is_file() || src.extension().and_then(|e| e.to_str()) != Some("fws") {
+        return Err("partie introuvable".into());
+    }
+    {
+        let mut g = state.world.lock().unwrap();
+        if g.as_ref().is_some_and(|s| s.path() == src.as_path()) {
+            *g = None;
+            *state.sim.lock().unwrap() = None;
+        }
+    }
+    let bin = state.worlds_dir.join("Corbeille");
+    std::fs::create_dir_all(&bin).map_err(|e| fail(&state, e))?;
+    let dst = bin.join(format!("{}.{}.fws", name.trim_end_matches(".fws"), fws_core::clock::unix_now()));
+    std::fs::rename(&src, &dst).map_err(|e| fail(&state, e))?;
+    for ext in ["fws-wal", "fws-shm"] {
+        let side = src.with_extension(ext);
+        if side.exists() { let _ = std::fs::remove_file(side); }
+    }
+    log(&state, "INFO", &format!("partie déplacée à la corbeille : {}", dst.display()));
+    Ok(format!("Partie déplacée dans {}.", dst.display()))
+}
+
 #[tauri::command]
 fn create_world(state: State<AppState>, name: String, seed: u64) -> CmdResult<WorldInfo> {
     let stem = safe_file_stem(&name).ok_or_else(|| fail(&state, "nom de monde invalide"))?;
@@ -616,6 +654,9 @@ fn create_official_world(
 ) -> CmdResult<WorldInfo> {
     let stem = safe_file_stem(&name).ok_or_else(|| fail(&state, "nom de monde invalide"))?;
     let path = state.worlds_dir.join(format!("{stem}.fws"));
+    if path.exists() {
+        return Err(fail(&state, format!("une partie nommée « {stem} » existe déjà : choisissez un autre nom")));
+    }
     let staged = state.staged.lock().unwrap();
     let st = staged
         .as_ref()
@@ -1420,6 +1461,338 @@ fn mfa_close(state: State<AppState>, role: String, id: u32, outcome: String, poi
     mutate(&state, |w| w.close_investigation(id, &outcome, points, fine_euros * 100, ban_days))
 }
 
+fn season_of(day: i64) -> i32 {
+    let d = fws_core::WorldDay(day).to_civil();
+    if d.month >= 7 { d.year } else { d.year - 1 }
+}
+
+fn fin_group(kind: &str, amount: i64) -> (&'static str, &'static str) {
+    // (sens, catégorie) ; sens « R » = revenu, « D » = dépense.
+    let side = if amount >= 0 { "R" } else { "D" };
+    let cat = match (kind, amount >= 0) {
+        ("droits_tv", _) => "Droits télévisés",
+        ("billetterie", _) => "Billetterie",
+        ("abonnements", _) => "Abonnements",
+        ("sponsors", _) => "Sponsoring et partenariats",
+        ("merchandising", _) => "Partenariats : produits dérivés",
+        ("transferts", true) => "Vente de joueurs",
+        ("transferts", false) => "Indemnités de transfert",
+        ("primes", true) | ("primes_europe", true) => "Primes sportives",
+        ("salaires", _) => "Salaires des joueurs",
+        ("staff", _) => "Salaires du staff",
+        ("primes_joueurs", _) => "Primes et bonus",
+        ("infrastructures", _) => "Entretien des infrastructures",
+        (_, true) => "Autres revenus",
+        _ => "Autres dépenses",
+    };
+    (side, cat)
+}
+
+#[tauri::command]
+fn finance_state(state: State<AppState>, club_uid: String) -> CmdResult<serde_json::Value> {
+    let rows = {
+        let g = state.world.lock().unwrap();
+        let s = g.as_ref().ok_or("aucun monde ouvert")?;
+        s.ledger_for(&club_uid, 40000).map_err(|e| fail(&state, e))?
+    };
+    with_sim(&state, |w| {
+        let Ok(c) = club_idx(w, &club_uid) else { return serde_json::json!(null) };
+        let cur = season_of(w.day);
+        let mut by_cat: std::collections::BTreeMap<(String, String), i64> = Default::default();
+        let mut seasons: std::collections::BTreeMap<i32, (i64, i64)> = Default::default();
+        for r in &rows {
+            if r.kind == "solde_initial" || r.kind == "injection" { continue; } // capital, pas un revenu
+            let (side, cat) = fin_group(&r.kind, r.amount);
+            let sn = season_of(r.day);
+            let e = seasons.entry(sn).or_default();
+            if r.amount >= 0 { e.0 += r.amount } else { e.1 += -r.amount }
+            if sn == cur {
+                *by_cat.entry((side.into(), cat.into())).or_default() += r.amount.abs();
+            }
+        }
+        let cat_list = |s: &str| by_cat.iter().filter(|((a, _), _)| a == s).map(|((_, c), v)| serde_json::json!({"cat": c, "cents": v})).collect::<Vec<_>>();
+        let rev: i64 = by_cat.iter().filter(|((a, _), _)| a == "R").map(|(_, v)| *v).sum();
+        let exp: i64 = by_cat.iter().filter(|((a, _), _)| a == "D").map(|(_, v)| *v).sum();
+        let payroll_week: i64 = w.squad(c).iter().map(|&p| w.players[p].wage).sum();
+        // Évolution : solde à la fin de chaque mois (reconstitué depuis le journal, le plus récent d'abord).
+        let mut bal = w.clubs[c].balance;
+        let mut evo: Vec<(String, i64)> = vec![];
+        let mut last = String::new();
+        for r in &rows {
+            let m = r.date[..7].to_string();
+            if m != last {
+                evo.push((m.clone(), bal));
+                last = m;
+            }
+            bal -= r.amount;
+        }
+        evo.reverse();
+        let tx: Vec<_> = rows.iter().take(300).map(|r| serde_json::json!({"date": r.date, "kind": fin_group(&r.kind, r.amount).1, "cents": r.amount, "label": r.label})).collect();
+        serde_json::json!({
+            "club": w.clubs[c].name, "season": cur, "balance": w.clubs[c].balance,
+            "transfer_budget": (w.clubs[c].balance / 4).max(0), "available": w.clubs[c].balance.max(0),
+            "payroll_week": payroll_week, "payroll_year": payroll_week * 52,
+            "revenue": rev, "expense": exp, "result": rev - exp,
+            "revenues": cat_list("R"), "expenses": cat_list("D"),
+            "seasons": seasons.iter().map(|(s, (r, d))| serde_json::json!({"season": s, "revenue": r, "expense": d, "result": r - d})).collect::<Vec<_>>(),
+            "evolution": evo.iter().rev().take(24).rev().map(|(m, b)| serde_json::json!({"month": m, "balance": b})).collect::<Vec<_>>(),
+            "transactions": tx,
+        })
+    })
+}
+
+#[tauri::command]
+fn lineup_state(state: State<AppState>, club_uid: String) -> CmdResult<serde_json::Value> {
+    with_sim(&state, |w| {
+        let c = club_idx(w, &club_uid).unwrap_or(0);
+        let day = w.day;
+        let squad: Vec<_> = w.squad(c).iter().map(|&p| {
+            let pl = &w.players[p];
+            let fit: serde_json::Map<String, serde_json::Value> = fws_sim::Pos::ALL.iter().map(|s| (s.label().to_string(), serde_json::json!((pl.pos.fit(*s) * 100.0).round()))).collect();
+            serde_json::json!({ "uid": pl.uid, "name": pl.name, "pos": pl.pos.label(), "gen": pl.gen(), "potential": pl.potential,
+                "alt": fws_sim::Pos::ALL.iter().filter(|s| **s != pl.pos && pl.pos.fit(**s) >= 0.93).map(|s| s.label()).collect::<Vec<_>>(),
+                "form": pl.form, "fatigue": pl.fatigue, "injured": pl.injured_until > day, "suspended": pl.suspended > 0, "fit": fit,
+                "apps": pl.stats.apps, "goals": pl.stats.goals })
+        }).collect();
+        let club = &w.clubs[c];
+        let current = club.lineups.get(club.active_lineup).cloned().unwrap_or_else(|| w.auto_lineup(c, &club.formation));
+        serde_json::json!({ "club": club.name, "controlled": club.controlled, "formations": fws_sim::FORMATIONS,
+            "slots": fws_sim::FORMATIONS.iter().map(|f| (f.to_string(), fws_sim::lineup::formation_slots(f).iter().map(|p| p.label()).collect::<Vec<_>>())).collect::<std::collections::BTreeMap<_,_>>(),
+            "squad": squad, "saved": club.lineups.iter().map(|l| l.name.clone()).collect::<Vec<_>>(),
+            "active": club.lineups.get(club.active_lineup).map(|l| l.name.clone()), "current": current })
+    })
+}
+
+#[tauri::command]
+fn lineup_auto(state: State<AppState>, club_uid: String, formation: String) -> CmdResult<fws_sim::Lineup> {
+    with_sim(&state, |w| { let c = club_idx(w, &club_uid).unwrap_or(0); w.auto_lineup(c, &formation) })
+}
+
+#[tauri::command]
+fn lineup_save(state: State<AppState>, role: String, club_uid: String, lineup: serde_json::Value) -> CmdResult<String> {
+    need_roles(&role, &["president", "coach"])?;
+    let l: fws_sim::Lineup = serde_json::from_value(lineup).map_err(|e| format!("composition illisible : {e}"))?;
+    mutate(&state, |w| { let c = club_idx(w, &club_uid)?; w.save_lineup(c, l) })
+}
+
+#[tauri::command]
+fn lineup_activate(state: State<AppState>, club_uid: String, name: String) -> CmdResult<()> {
+    mutate(&state, |w| { let c = club_idx(w, &club_uid)?; w.activate_lineup(c, &name) })
+}
+
+#[tauri::command]
+fn lineup_delete(state: State<AppState>, club_uid: String, name: String) -> CmdResult<()> {
+    mutate(&state, |w| { let c = club_idx(w, &club_uid)?; w.delete_lineup(c, &name) })
+}
+
+fn need_roles(role: &str, ok: &[&str]) -> Result<(), String> {
+    if ok.contains(&role) { Ok(()) } else { Err(format!("action non autorisée pour ce rôle ({role})")) }
+}
+const CLUB_ROLES: [&str; 2] = ["president", "sporting_director"];
+
+fn eur(c: i64) -> String { fws_core::Money(c).to_string() }
+
+fn deal_json(w: &fws_sim::World, d: &fws_sim::deals::Deal) -> serde_json::Value {
+    let p = &w.players[d.player];
+    let other = d.other.map(|c| w.clubs[c].name.clone());
+    serde_json::json!({
+        "id": d.id, "selling": d.selling, "stage": d.stage, "me": w.clubs[d.me].name, "me_uid": w.clubs[d.me].uid,
+        "other": other, "other_uid": d.other.map(|c| w.clubs[c].uid.clone()),
+        "player": { "uid": p.uid, "name": p.name, "age": p.age(fws_core::WorldDay(w.day)), "pos": p.pos.label(), "gen": p.gen(), "potential": p.potential,
+            "value": w.market_value(d.player), "wage": p.wage, "contract_end": p.contract_end_year, "club": p.club.map(|c| w.clubs[c].name.clone()) },
+        "fee": d.fee, "bonus": d.bonus, "sell_on": d.sell_on, "swap": d.swap.map(|s| w.players[s].name.clone()), "swap_uid": d.swap.map(|s| w.players[s].uid.clone()),
+        "ask": if d.selling { serde_json::Value::Null } else { serde_json::json!(d.ask) },
+        "wage": d.wage, "years": d.years, "signing": d.signing, "perf_bonus": d.perf_bonus,
+        "want_wage": d.want_wage, "suggested_wage": w.negotiated_wage(d.player, d.me, d.years.max(3)),
+        "rounds": d.rounds, "balance": w.clubs[d.me].balance,
+        "history": d.history.iter().map(|h| serde_json::json!({ "date": fws_core::WorldDay(h.day).to_civil().to_string(), "who": h.who, "text": h.text })).collect::<Vec<_>>(),
+    })
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct MarketFilter {
+    query: String, pos: String, status: String, sort: String,
+    age_min: i32, age_max: i32, gen_min: u8, gen_max: u8, pot_min: u8, value_max_eur: i64, level: u8, limit: usize,
+}
+
+#[tauri::command]
+fn market_search(state: State<AppState>, club_uid: String, filter: MarketFilter) -> CmdResult<serde_json::Value> {
+    with_sim(&state, |w| {
+        let me = club_idx(w, &club_uid).ok();
+        let q = fws_rules::pyramid::normalize(&filter.query);
+        let day = fws_core::WorldDay(w.day);
+        let mut v: Vec<usize> = (0..w.players.len()).filter(|&p| {
+            let pl = &w.players[p];
+            if pl.team != 0 || pl.retired || pl.club == me { return false; }
+            if let Some(c) = pl.club { if w.clubs[c].country != "MIR" { return false; } }
+            let age = pl.age(day);
+            (q.is_empty() || fws_rules::pyramid::normalize(&pl.name).contains(&q))
+                && (filter.pos.is_empty() || pl.pos.label() == filter.pos)
+                && (filter.age_min == 0 || age >= filter.age_min) && (filter.age_max == 0 || age <= filter.age_max)
+                && pl.gen() >= filter.gen_min && (filter.gen_max == 0 || pl.gen() <= filter.gen_max) && pl.potential >= filter.pot_min
+                && (filter.value_max_eur == 0 || w.market_value(p) <= filter.value_max_eur * 100)
+                && (filter.level == 0 || pl.club.is_some_and(|c| w.level(c) == filter.level))
+                && (filter.status.is_empty() || filter.status == "tous" || w.market_status(p) == filter.status)
+        }).collect();
+        match filter.sort.as_str() {
+            "valeur" => v.sort_by_key(|&p| (std::cmp::Reverse(w.market_value(p)), p)),
+            "potentiel" => v.sort_by_key(|&p| (std::cmp::Reverse(w.players[p].potential), p)),
+            "age" => v.sort_by_key(|&p| (w.players[p].age(day), p)),
+            _ => v.sort_by_key(|&p| (std::cmp::Reverse(w.players[p].gen()), p)),
+        }
+        let total = v.len();
+        v.truncate(if filter.limit == 0 { 60 } else { filter.limit.min(200) });
+        let rows: Vec<_> = v.into_iter().map(|p| {
+            let pl = &w.players[p];
+            let interest: Vec<String> = w.interested_clubs(p).into_iter().map(|c| w.clubs[c].name.clone()).collect();
+            serde_json::json!({ "uid": pl.uid, "name": pl.name, "age": pl.age(day), "pos": pl.pos.label(), "gen": pl.gen(), "potential": pl.potential,
+                "value": w.market_value(p), "ask": me.map(|m| w.asking_for(p, m)).unwrap_or(0), "wage": pl.wage, "contract_end": pl.contract_end_year,
+                "club": pl.club.map(|c| w.clubs[c].name.clone()), "division": pl.club.map(|c| w.division_name(&w.clubs[c].division)),
+                "status": w.market_status(p), "interest": interest })
+        }).collect();
+        serde_json::json!({ "total": total, "rows": rows })
+    })
+}
+
+#[tauri::command]
+fn deal_open(state: State<AppState>, role: String, club_uid: String, player_uid: String) -> CmdResult<u32> {
+    need_roles(&role, &CLUB_ROLES)?;
+    mutate(&state, |w| { let c = club_idx(w, &club_uid)?; let p = player_idx(w, &player_uid)?; w.open_buy(c, p) })
+}
+
+#[tauri::command]
+fn deal_state(state: State<AppState>, id: u32) -> CmdResult<serde_json::Value> {
+    with_sim(&state, |w| w.deals.iter().find(|d| d.id == id).map(|d| deal_json(w, d)).unwrap_or(serde_json::Value::Null))
+}
+
+#[tauri::command]
+fn deals_list(state: State<AppState>, club_uid: String) -> CmdResult<serde_json::Value> {
+    with_sim(&state, |w| {
+        let c = club_idx(w, &club_uid).unwrap_or(0);
+        let mut v: Vec<_> = w.deals.iter().filter(|d| d.me == c).collect();
+        v.sort_by_key(|d| std::cmp::Reverse(d.id));
+        let listed: Vec<_> = w.listed.iter().filter(|(p, _)| w.players[*p].club == Some(c)).map(|(p, a)| serde_json::json!({ "uid": w.players[*p].uid, "name": w.players[*p].name, "ask": a })).collect();
+        serde_json::json!({ "deals": v.into_iter().take(60).map(|d| {
+            let j = deal_json(w, d);
+            serde_json::json!({ "id": d.id, "selling": d.selling, "stage": d.stage, "player": w.players[d.player].name, "other": j["other"], "fee": d.fee, "date": fws_core::WorldDay(d.opened).to_civil().to_string() })
+        }).collect::<Vec<_>>(), "listed": listed })
+    })
+}
+
+#[tauri::command]
+fn deal_offer(state: State<AppState>, role: String, id: u32, fee_eur: i64, bonus_eur: i64, sell_on: u8, swap_uid: Option<String>) -> CmdResult<String> {
+    need_roles(&role, &CLUB_ROLES)?;
+    mutate(&state, |w| {
+        let swap = match swap_uid.filter(|s| !s.is_empty()) { Some(u) => Some(player_idx(w, &u)?), None => None };
+        w.deal_offer(id, fee_eur * 100, bonus_eur * 100, sell_on, swap)
+    })
+}
+
+#[tauri::command]
+fn deal_contract(state: State<AppState>, role: String, id: u32, wage_eur: i64, years: i32, signing_eur: i64, perf_eur: i64) -> CmdResult<String> {
+    need_roles(&role, &CLUB_ROLES)?;
+    mutate(&state, |w| w.deal_contract(id, wage_eur * 100, years, signing_eur * 100, perf_eur * 100))
+}
+
+#[tauri::command]
+fn deal_cancel(state: State<AppState>, role: String, id: u32) -> CmdResult<()> {
+    need_roles(&role, &CLUB_ROLES)?;
+    mutate(&state, |w| w.deal_cancel(id))
+}
+
+#[tauri::command]
+fn deal_sell(state: State<AppState>, role: String, id: u32, action: String, counter_eur: i64) -> CmdResult<String> {
+    need_roles(&role, &CLUB_ROLES)?;
+    mutate(&state, |w| w.deal_sell_respond(id, &action, counter_eur * 100))
+}
+
+#[tauri::command]
+fn list_player(state: State<AppState>, role: String, player_uid: String, asking_eur: i64, listed: bool) -> CmdResult<String> {
+    need_roles(&role, &CLUB_ROLES)?;
+    mutate(&state, |w| {
+        let p = player_idx(w, &player_uid)?;
+        if listed { w.list_player(p, asking_eur * 100) } else { w.unlist_player(p); Ok("Joueur retiré de la liste des transferts.".into()) }
+    })
+}
+
+#[tauri::command]
+fn loan_in(state: State<AppState>, role: String, club_uid: String, player_uid: String) -> CmdResult<String> {
+    need_roles(&role, &CLUB_ROLES)?;
+    mutate(&state, |w| { let c = club_idx(w, &club_uid)?; let p = player_idx(w, &player_uid)?; w.loan_in(c, p) })
+}
+
+#[tauri::command]
+fn mail_list(state: State<AppState>, role: String, club_uid: Option<String>) -> CmdResult<serde_json::Value> {
+    with_sim(&state, |w| {
+        let club = club_uid.and_then(|u| club_idx(w, &u).ok());
+        let mut v: Vec<_> = w.mails.iter().filter(|m| m.roles.contains(&role) && (m.club.is_none() || club.is_none() || m.club == club)).collect();
+        v.sort_by_key(|m| std::cmp::Reverse((m.day, m.id)));
+        let unread = v.iter().filter(|m| !m.read).count();
+        serde_json::json!({ "unread": unread, "mails": v.into_iter().take(300).map(|m| serde_json::json!({
+            "id": m.id, "date": fws_core::WorldDay(m.day).to_civil().to_string(), "category": m.category, "subject": m.subject, "body": m.body,
+            "read": m.read, "starred": m.starred, "done": m.done, "club": m.club.map(|c| w.clubs[c].name.clone()),
+            "acts": m.acts.iter().map(|a| serde_json::json!({ "label": a.label, "kind": a.kind, "arg": a.arg })).collect::<Vec<_>>() })).collect::<Vec<_>>() })
+    })
+}
+
+#[tauri::command]
+fn mail_unread(state: State<AppState>, role: String) -> CmdResult<usize> {
+    with_sim(&state, |w| w.mails.iter().filter(|m| !m.read && m.roles.contains(&role)).count())
+}
+
+#[tauri::command]
+fn mail_read(state: State<AppState>, id: u32) -> CmdResult<()> {
+    mutate(&state, |w| { w.mail_read(id); Ok(()) })
+}
+
+#[tauri::command]
+fn mail_star(state: State<AppState>, id: u32) -> CmdResult<()> {
+    mutate(&state, |w| { w.mail_star(id); Ok(()) })
+}
+
+#[tauri::command]
+fn mail_action(state: State<AppState>, role: String, id: u32, kind: String, arg: String) -> CmdResult<String> {
+    if matches!(kind.as_str(), "deal_accept" | "deal_refuse" | "scout_open" | "sponsor_accept") {
+        need_roles(&role, &CLUB_ROLES)?;
+    }
+    mutate(&state, |w| w.mail_action(id, &kind, &arg))
+}
+
+#[tauri::command]
+fn awards_state(state: State<AppState>) -> CmdResult<serde_json::Value> {
+    with_sim(&state, |w| serde_json::json!({
+        "ceremony": w.ceremony, "history": w.award_history.iter().rev().collect::<Vec<_>>(),
+    }))
+}
+
+#[tauri::command]
+fn award_choose(state: State<AppState>, role: String, key: String, index: usize) -> CmdResult<String> {
+    need_roles(&role, &["mfa"])?;
+    mutate(&state, |w| w.award_winner(&key, index))
+}
+
+#[tauri::command]
+fn awards_of(state: State<AppState>, kind: String, uid: String) -> CmdResult<serde_json::Value> {
+    with_sim(&state, |w| serde_json::json!(w.award_history.iter().filter(|r| if kind == "player" { r.player_uid.as_deref() == Some(uid.as_str()) } else { r.club_uid == uid })
+        .map(|r| serde_json::json!({ "season": r.season, "award": r.award, "winner": r.winner, "club": r.club })).collect::<Vec<_>>()))
+}
+
+#[tauri::command]
+fn squad_market(state: State<AppState>, club_uid: String) -> CmdResult<serde_json::Value> {
+    with_sim(&state, |w| {
+        let c = club_idx(w, &club_uid).unwrap_or(0);
+        let day = fws_core::WorldDay(w.day);
+        let rows: Vec<_> = w.squad(c).into_iter().map(|p| {
+            let pl = &w.players[p];
+            serde_json::json!({ "uid": pl.uid, "name": pl.name, "age": pl.age(day), "pos": pl.pos.label(), "gen": pl.gen(), "potential": pl.potential,
+                "value": w.market_value(p), "wage": pl.wage, "contract_end": pl.contract_end_year,
+                "listed": w.listed.iter().find(|(q, _)| *q == p).map(|(_, a)| *a), "rank": w.rank_in(c, p) })
+        }).collect();
+        serde_json::json!(rows)
+    })
+}
+
 #[tauri::command]
 fn euro_state(state: State<AppState>) -> CmdResult<serde_json::Value> {
     with_sim(&state, |w| {
@@ -1676,6 +2049,32 @@ fn main() {
             mfa_close,
             mfa_state,
             euro_state,
+            delete_world,
+            squad_market,
+            market_search,
+            deal_open,
+            deal_state,
+            deals_list,
+            deal_offer,
+            deal_contract,
+            deal_cancel,
+            deal_sell,
+            list_player,
+            loan_in,
+            mail_list,
+            mail_unread,
+            mail_read,
+            mail_star,
+            mail_action,
+            awards_state,
+            award_choose,
+            awards_of,
+            lineup_state,
+            lineup_auto,
+            lineup_save,
+            lineup_activate,
+            lineup_delete,
+            finance_state,
             academy_state,
             academy_promote,
             academy_invest,
