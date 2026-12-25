@@ -46,7 +46,7 @@ export function TransferMarket({ club }: { club: string | null }) {
             { head: "Club", cell: (r: any) => r.club ?? "Libre" }, { head: "Div.", cell: (r: any) => r.division ?? "—" },
             { head: "Valeur", cell: (r: any) => eur(r.value), className: "right" }, { head: "Prix demandé", cell: (r: any) => r.club ? eur(r.ask) : "—", className: "right" },
             { head: "Contrat", cell: (r: any) => r.contract_end }, { head: "Statut", cell: (r: any) => r.status },
-            { head: "Intérêt", cell: (r: any) => r.interest.length ? r.interest.join(", ") : "—" },
+            { head: "Intérêt", cell: (r: any) => <span className="cut" title={r.interest.join(", ")}>{r.interest.join(", ") || "—"}</span> },
             { head: "", cell: (r: any) => canAct ? <span className="form">
               <button className="btn primary" onClick={() => void act(() => sim.dealOpen(role, club!, r.uid), (id) => openDeal(id))}>Négocier</button>
               {r.status === "prêtable" && <button className="btn" onClick={() => void act(() => sim.loanIn(role, club!, r.uid))}>Emprunter</button>}

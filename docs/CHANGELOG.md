@@ -1,5 +1,11 @@
 # Journal des versions
 
+## 0.11.0 — 2026-12-25 — modes PRO et PLAYER, performances
+- Deux identités graphiques sur les mêmes pages : jetons communs (`theme.css`, base et PRO), `player.css`, choix dans `mode.tsx`, dessins dans `art.tsx`. Préférence `fws.mode` hors des parties.
+- Effectifs établis une fois par journée de matchs ; listes de clubs, marché et recherche calculés en un parcours. Résultat de simulation identique (empreinte de `cargo run --release -p fws-store --example bench`).
+- Barrages : demandés seuls au noyau ; longs tableaux complétés au défilement ; recherche retardée de 180 ms.
+- Corrigés : retour à la liste des clubs, « null » au premier tour de Coupe, barrages absents au-delà de 5 000 matchs.
+
 ## 0.10.0 — 2026-12-25 — multi-gestion, sélections, enquêtes, dettes
 - Multi-gestion : plusieurs fonctions sur plusieurs entités (clubs, sélections, MFA) ; droits vérifiés par le moteur ; sélecteur d'entité active.
 - « Ballon d'Or de Miréva » retiré (cérémonie, palmarès, messages, actualités, parties existantes comprises).

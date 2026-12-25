@@ -29,7 +29,7 @@ export const sim = {
   advance: (days: number, clubUid: string | null = null) => invoke<AdvanceReport>("sim_advance", { days, clubUid }),
   cancel: () => invoke<void>("sim_cancel"),
   standings: (division: string, group: string) => invoke<StandingOut[]>("standings", { division, group }),
-  fixtures: (fromDay: number, toDay: number, clubUid: string | null, limit: number) => invoke<FixtureOut[]>("fixtures", { fromDay, toDay, clubUid, limit }),
+  fixtures: (fromDay: number, toDay: number, clubUid: string | null, limit: number, playoffs = false) => invoke<FixtureOut[]>("fixtures", { fromDay, toDay, clubUid, limit, playoffs }),
   match: (season: number, id: number) => invoke<MatchDetail>("match_detail", { season, id }),
   players: (query: string, pos: string | null, sort: string, offset: number, limit: number, freeOnly: boolean) => invoke<Page<PlayerOut>>("players_search", { query, pos, sort, offset, limit, freeOnly }),
   clubs: (query: string) => invoke<ClubRow[]>("clubs_list", { query }),

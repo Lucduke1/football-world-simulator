@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, isTauri, type AppInfo, type WorldInfo } from "../ipc/api";
 import { sim, type SimStatus } from "../ipc/sim";
-import { PAGES } from "./pages";
+import { PAGES, SECTIONS } from "./pages";
+import { useMode } from "../theme/mode";
+import { hueOf, Scene } from "../theme/art";
 import { fr, type Role } from "../i18n/fr";
 import { Launcher } from "../features/home/Launcher";
 import { HomePage } from "../features/home/HomePage";
@@ -16,6 +18,7 @@ import * as D from "../features/game/Deals";
 import * as V from "../features/game/V10";
 
 export function App() {
+  const mode = useMode();
   const [page, setPage] = useState("accueil");
   const [param, setParam] = useState<string | undefined>();
   /** Responsabilité active : n° de mandat, « player » ou « observer ». */
@@ -40,6 +43,9 @@ export function App() {
   const mandate = active === "player" || active === "observer" ? null : mandates.find((m) => String(m.id) === active) ?? mandates[0] ?? null;
   const role = (mandate?.role ?? (active === "player" ? "player" : "observer")) as Role;
   const entity = mandate && mandate.kind !== "org" ? mandate.entity : null;
+  // Couleurs du club ou de la sélection active : utilisées par le mode PLAYER.
+  const entityName = mandate && mandate.kind !== "org" ? mandate.name : null;
+  useEffect(() => { document.documentElement.style.setProperty("--hue", String(entityName ? hueOf(entityName) : 205)); }, [entityName]);
   const activeRef = useRef(active);
   activeRef.current = active;
   const refresh = useCallback(async () => {
@@ -109,25 +115,35 @@ export function App() {
   };
 
   if (!entered) {
-    return <Launcher info={info} role={role} refresh={refresh} onEnter={(o) => {
+    return <>{mode === "player" && <Scene />}<Launcher info={info} role={role} refresh={refresh} onEnter={(o) => {
       if (o?.role) setActive(o.role === "player" || o.role === "observer" ? o.role : "");
       setPage(o?.page ?? "accueil"); setParam(undefined); setEntered(true);
-    }} />;
+    }} /></>;
   }
 
   return (
     <GameCtx.Provider value={{ status, role, tick, go, openDeal: setDealId, unread, refresh, activeClub: club, setActiveClub, activePlayer, setActivePlayer, mandate, setMandate: (id) => setActive(String(id)), openPlayer: setPlayerUid }}>
+      {mode === "player" && <Scene />}
       <div className="shell">
         <aside className="sidebar" aria-label="Navigation principale">
           <div className="brand"><span className="logo">FWS</span>Miréva</div>
           <nav>
-            {PAGES.filter((p) => !hidden.has(p.id)).map((p) => (
-              <button key={p.id} className={"nav-item" + (p.id === page ? " active" : "")} onClick={() => go(p.id)} aria-current={p.id === page ? "page" : undefined}>
-                <span className="nav-icon"><Icon name={p.id} /></span><span>{p.label}</span>{p.id === "messages" && unread > 0 && <span className="tag" style={{ marginLeft: "auto" }}>{unread}</span>}
-              </button>
-            ))}
+            {SECTIONS.map(([s, title]) => {
+              const items = PAGES.filter((p) => p.section === s && !hidden.has(p.id));
+              const alert = s === "club" && unread > 0;
+              return (
+                <div key={s} className={"nav-sec" + (current?.section === s || (page === "match" && s === "comp") ? " on" : "")}>
+                  <button className="nav-title" tabIndex={mode === "player" ? 0 : -1} onClick={() => mode === "player" && go(items[0].id)}>{title}{alert && <span className="dot" aria-label="messages non lus" />}</button>
+                  <div className="nav-items">{items.map((p) => (
+                    <button key={p.id} className={"nav-item" + (p.id === page ? " active" : "")} onClick={() => go(p.id)} aria-current={p.id === page ? "page" : undefined}>
+                      <span className="nav-icon"><Icon name={p.id} /></span><span className="nav-label">{p.label}</span>{p.id === "messages" && unread > 0 && <span className="nav-count">{unread}</span>}
+                    </button>
+                  ))}</div>
+                </div>
+              );
+            })}
           </nav>
-          <button className="btn" style={{ margin: "8px 12px" }} onClick={() => setEntered(false)}>☰ Menu principal</button>
+          <button className="btn menu-btn" onClick={() => setEntered(false)}>☰ Menu principal</button>
           <div className="sidebar-foot">v{info?.version ?? "0.4.0"}</div>
         </aside>
         <div className="main">
@@ -158,7 +174,7 @@ export function App() {
           {report && !busy && <div className="banner info">{report}</div>}
           {!isTauri() && <div className="banner">Interface ouverte hors de l'application : les commandes du noyau ne sont pas disponibles.</div>}
           {error && <div className="banner error" role="alert">{error}</div>}
-          <main className="content"><div className="grid">{body()}</div></main>
+          <main className="content"><div className="grid page-in" key={page}>{body()}</div></main>
         </div>
       </div>
       {playerUid && <V.PlayerWindow uid={playerUid} onClose={() => setPlayerUid(null)} manage={(d, reload) => <G.PlayerManage d={d} reload={reload} />} />}

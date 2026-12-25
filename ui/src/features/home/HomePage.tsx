@@ -31,10 +31,10 @@ export function HomePage({ info, role, onChange }: Props) {
   const seedValid = Number.isSafeInteger(seedNum) && seedNum >= 0;
 
   return (
-    <>
+    <details className="world-admin card wide" open={!world}><summary>Gestion du monde : fichiers, pyramide, journal</summary><div className="grid">
       <section className="card">
         <h1>Monde</h1>
-        <p className="lead">Version 0.7 : monde jouable. Créez ou ouvrez un monde.</p>
+        <p className="lead">Créez ou ouvrez un monde.</p>
         <p className="muted">Le monde officiel se crée depuis « Import de données », une fois les 128 clubs des divisions 1 à 4 complets.</p>
         {msg && <p className={msg.ok ? "ok" : "error"} role="status">{msg.text}</p>}
       </section>
@@ -103,7 +103,7 @@ export function HomePage({ info, role, onChange }: Props) {
               })}
             </tbody>
           </table>
-          <p className="snap-meta">Divisions 5 à 9 : générées par le jeu en V0.4.</p>
+          <p className="snap-meta">Divisions 5 à 9 : générées par le jeu.</p>
         </section>
       )}
 
@@ -120,6 +120,6 @@ export function HomePage({ info, role, onChange }: Props) {
           </table>
         </section>
       )}
-    </>
+    </div></details>
   );
 }

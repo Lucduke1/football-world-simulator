@@ -1049,7 +1049,7 @@ dependencies = [
 
 [[package]]
 name = "fws-app"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "fws-core",
  "fws-import",
@@ -1064,7 +1064,7 @@ dependencies = [
 
 [[package]]
 name = "fws-cli"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "fws-core",
  "fws-import",
@@ -1077,7 +1077,7 @@ dependencies = [
 
 [[package]]
 name = "fws-core"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "serde",
  "thiserror 1.0.69",
@@ -1085,7 +1085,7 @@ dependencies = [
 
 [[package]]
 name = "fws-import"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "calamine",
  "csv",
@@ -1100,11 +1100,11 @@ dependencies = [
 
 [[package]]
 name = "fws-rng"
-version = "0.10.0"
+version = "0.11.0"
 
 [[package]]
 name = "fws-rules"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "fws-rng",
  "serde",
@@ -1112,7 +1112,7 @@ dependencies = [
 
 [[package]]
 name = "fws-sim"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "fws-core",
  "fws-rng",
@@ -1123,7 +1123,7 @@ dependencies = [
 
 [[package]]
 name = "fws-store"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "fws-core",
  "fws-import",

@@ -4,12 +4,16 @@ import { sim, type ClubRow } from "../../ipc/sim";
 import { type Role } from "../../i18n/fr";
 import { ImportPage } from "../import/ImportPage";
 import { MandatePicker } from "../game/V10";
+import { ModePicker, useChosenMode } from "../../theme/mode";
 
 type Panel = "menu" | "new" | "continue" | "base" | "options" | "pick";
 
 interface Props { info: AppInfo | null; role: Role; onEnter: (opts?: { role?: Role; club?: string | null; page?: string }) => void; refresh: () => Promise<void> }
 
 export function Launcher({ info, role, onEnter, refresh }: Props) {
+  const chosen = useChosenMode();
+  // Premier lancement : le choix du mode reste affiché jusqu'à confirmation.
+  const [ask, setAsk] = useState(chosen === null);
   const [panel, setPanel] = useState<Panel>("menu");
   const [files, setFiles] = useState<WorldFile[]>([]);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -59,25 +63,33 @@ export function Launcher({ info, role, onEnter, refresh }: Props) {
 
   const fmt = (iso: string | null) => (iso ? new Date(iso.replace(" ", "T") + (iso.includes("Z") ? "" : "Z")).toLocaleString("fr-FR") : "—");
   const tile = (p: Panel, title: string, sub: string, icon: string) => (
-    <button key={p} className="tile" style={{ minHeight: 120, flexDirection: "column", alignItems: "flex-start", gap: 6, textAlign: "left" }} onClick={() => { setPanel(p); setMsg(null); if (p === "base") void api.closeWorld().then(refresh).catch(() => {}); }}>
-      <span style={{ fontSize: 28 }}>{icon}</span><b style={{ fontSize: 18 }}>{title}</b><small className="muted">{sub}</small>
+    <button key={p} className="tile menu-tile" onClick={() => { setPanel(p); setMsg(null); if (p === "base") void api.closeWorld().then(refresh).catch(() => {}); }}>
+      <span className="menu-ico">{icon}</span><b>{title}</b><small className="muted">{sub}</small>
     </button>
   );
   const back = <button className="btn" onClick={() => { setPanel("menu"); setMsg(null); }}>← Menu principal</button>;
   const msgEl = msg && <p className={msg.ok ? "ok" : "error"} role="status">{msg.text}</p>;
 
   return (
-    <div style={{ display: "grid", placeItems: "center", minHeight: "100vh", padding: 24 }}>
-      <div style={{ width: "100%", maxWidth: 980, display: "grid", gap: 20 }}>
-        <header style={{ textAlign: "center", padding: "24px 0 4px" }}>
-          <div className="logo" style={{ width: 64, height: 64, fontSize: 20, margin: "0 auto 12px" }}>FWS</div>
-          <h1 style={{ fontSize: 40, margin: 0, letterSpacing: ".02em" }}>Football World Simulator</h1>
+    <div className="launcher">
+      <div className="launcher-in">
+        <header className="launcher-head">
+          <div className="logo big">FWS</div>
+          <h1>Football World Simulator</h1>
           <p className="muted" style={{ margin: "6px 0 0" }}>L'univers de Miréva · simulation de gestion du football · v{info?.version ?? ""}</p>
         </header>
 
-        {panel === "menu" && (
+        {ask && (
+          <section className="card">
+            <h2>Choisissez votre mode graphique</h2>
+            <ModePicker />
+            <div className="row-between"><p className="muted">Modifiable à tout moment dans les paramètres.</p><button className="btn primary" disabled={!chosen} onClick={() => setAsk(false)}>Continuer</button></div>
+          </section>
+        )}
+
+        {!ask && panel === "menu" && (
           <>
-            <div className="tiles" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 14 }}>
+            <div className="tiles menu-tiles">
               {tile("new", "Nouvelle partie", "Créer une carrière avec la base préchargée de Miréva", "★")}
               {tile("continue", "Continuer", "Reprendre une partie enregistrée", "▶")}
               {tile("base", "Charger une base", "Importer, vérifier et prévisualiser une base de données", "⇪")}
@@ -148,6 +160,7 @@ export function Launcher({ info, role, onEnter, refresh }: Props) {
         {panel === "options" && (
           <section className="card">
             <div className="row-between"><h2>Options</h2>{back}</div>
+            <ModePicker />
             <dl className="facts"><dt>Version du jeu</dt><dd>{info?.version}</dd><dt>Dossier des parties</dt><dd className="mono">{info?.worlds_dir}</dd><dt>Bacs à sable</dt><dd className="mono">{info?.sandboxes_dir}</dd><dt>Journal</dt><dd className="mono">{info?.log_path}</dd></dl>
             <div className="form">
               <button className="btn" onClick={() => onEnter({ page: "parametres" })}>Paramètres</button>

@@ -9,6 +9,7 @@
 | V0.3 | testée (Linux) | 73 tests automatiques passés, clippy sans avertissement, application compilée sous Linux ; à vérifier sous Windows |
 | V0.4 à V0.9 | livrées | Voir CHANGELOG.md, KNOWN_ISSUES.md et l'historique Git |
 | V0.10 | testée sous Windows | Tests automatiques et essai piloté de l'application sur une saison complète ; à valider par l'utilisateur |
+| V0.11 | testée sous Windows | Modes PRO et PLAYER, optimisations ; à valider par l'utilisateur |
 
 ## Fonctionnalités V0.2
 

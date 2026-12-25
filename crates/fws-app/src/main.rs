@@ -874,7 +874,11 @@ struct ClubRow {
 }
 
 fn club_row(w: &fws_sim::World, c: usize) -> ClubRow {
-    let sq = w.squad(c);
+    club_row_with(w, c, &w.squad(c))
+}
+
+/// Même ligne avec l'effectif déjà connu : les listes parcourent les joueurs une seule fois.
+fn club_row_with(w: &fws_sim::World, c: usize, sq: &[usize]) -> ClubRow {
     let avg = if sq.is_empty() {
         0
     } else {
@@ -918,12 +922,13 @@ fn standings(
     group: String,
 ) -> CmdResult<Vec<StandingOut>> {
     with_sim(&state, |w| {
+        let sq = w.squads();
         w.standings(&division, &group)
             .into_iter()
             .enumerate()
             .map(|(i, r)| StandingOut {
                 pos: i + 1,
-                club: club_row(w, r.club),
+                club: club_row_with(w, r.club, &sq[r.club]),
                 played: r.played,
                 won: r.won,
                 drawn: r.drawn,
@@ -957,17 +962,24 @@ fn fixtures(
     to_day: i64,
     club_uid: Option<String>,
     limit: usize,
+    playoffs: Option<bool>,
 ) -> CmdResult<Vec<FixtureOut>> {
     with_sim(&state, |w| {
         let club = club_uid.and_then(|u| w.clubs.iter().position(|c| c.uid == u));
-        let mut v: Vec<FixtureOut> = w
+        let po = playoffs.unwrap_or(false);
+        let mut v: Vec<&fws_sim::Fixture> = w
             .fixtures
             .iter()
             .filter(|f| {
                 f.day >= from_day
                     && f.day <= to_day
                     && club.is_none_or(|c| f.home == c || f.away == c)
+                    && (!po || matches!(f.comp, fws_sim::Competition::Playoff { .. }))
             })
+            .collect();
+        v.sort_by_key(|f| (f.day, f.id));
+        v.truncate(limit.max(1));
+        v.into_iter()
             .map(|f| FixtureOut {
                 season: w.season,
                 id: f.id,
@@ -989,10 +1001,7 @@ fn fixtures(
                     s
                 }),
             })
-            .collect();
-        v.sort_by_key(|f| (f.day, f.id));
-        v.truncate(limit.max(1));
-        v
+            .collect()
     })
 }
 
@@ -1159,47 +1168,33 @@ fn players_search(
 ) -> CmdResult<Page<PlayerOut>> {
     with_sim(&state, |w| {
         let q = fws_rules::pyramid::normalize(&query);
-        let mut idx: Vec<usize> = (0..w.players.len())
+        // Nom de club comparé une fois par club, pas une fois par joueur.
+        let club_ok: Vec<bool> = w.clubs.iter().map(|c| !q.is_empty() && fws_rules::pyramid::normalize(&c.name).contains(&q)).collect();
+        let idx: Vec<usize> = (0..w.players.len())
             .filter(|&p| {
                 let pl = &w.players[p];
                 !pl.retired
-                    && (q.is_empty()
-                        || fws_rules::pyramid::normalize(&pl.name).contains(&q)
-                        || pl.club.is_some_and(|c| {
-                            fws_rules::pyramid::normalize(&w.clubs[c].name).contains(&q)
-                        }))
                     && pos
                         .as_deref()
                         .is_none_or(|x| x.is_empty() || pl.pos.label() == x)
                     && (!free_only || pl.club.is_none())
+                    && (q.is_empty()
+                        || pl.club.is_some_and(|c| club_ok[c])
+                        || fws_rules::pyramid::normalize(&pl.name).contains(&q))
             })
             .collect();
-        match sort.as_str() {
-            "goals" => idx.sort_by_key(|&p| {
-                (
-                    std::cmp::Reverse(w.players[p].stats.goals),
-                    w.players[p].uid.clone(),
-                )
-            }),
-            "potential" => idx.sort_by_key(|&p| {
-                (
-                    std::cmp::Reverse(w.players[p].potential),
-                    w.players[p].uid.clone(),
-                )
-            }),
-            "age" => idx.sort_by_key(|&p| {
-                (
-                    w.players[p].age(fws_core::WorldDay(w.day)),
-                    w.players[p].uid.clone(),
-                )
-            }),
-            _ => idx.sort_by_key(|&p| {
-                (
-                    std::cmp::Reverse(w.players[p].gen()),
-                    w.players[p].uid.clone(),
-                )
-            }),
-        }
+        let key = |p: usize| -> i32 {
+            let pl = &w.players[p];
+            match sort.as_str() {
+                "goals" => -(pl.stats.goals as i32),
+                "potential" => -(pl.potential as i32),
+                "age" => pl.age(fws_core::WorldDay(w.day)),
+                _ => -(pl.gen() as i32),
+            }
+        };
+        let mut keyed: Vec<(i32, usize)> = idx.into_iter().map(|p| (key(p), p)).collect();
+        keyed.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| w.players[a.1].uid.cmp(&w.players[b.1].uid)));
+        let idx: Vec<usize> = keyed.into_iter().map(|(_, p)| p).collect();
         Page {
             total: idx.len(),
             items: idx
@@ -1246,7 +1241,8 @@ fn clubs_list(state: State<AppState>, query: String) -> CmdResult<Vec<ClubRow>> 
                 w.clubs[c].name.clone(),
             )
         });
-        v.into_iter().map(|c| club_row(w, c)).collect()
+        let sq = w.squads();
+        v.into_iter().map(|c| club_row_with(w, c, &sq[c])).collect()
     })
 }
 
@@ -1620,8 +1616,6 @@ fn need_deal(w: &fws_sim::World, id: u32) -> Result<(), String> {
 }
 const CLUB_ROLES: [&str; 2] = ["president", "sporting_director"];
 
-fn eur(c: i64) -> String { fws_core::Money(c).to_string() }
-
 fn deal_json(w: &fws_sim::World, d: &fws_sim::deals::Deal) -> serde_json::Value {
     let p = &w.players[d.player];
     let other = d.other.map(|c| w.clubs[c].name.clone());
@@ -1652,6 +1646,8 @@ fn market_search(state: State<AppState>, club_uid: String, filter: MarketFilter)
         let me = club_idx(w, &club_uid).ok();
         let q = fws_rules::pyramid::normalize(&filter.query);
         let day = fws_core::WorldDay(w.day);
+        let squads = w.squads();
+        let status = |p: usize| w.market_status_ranked(p, |c| squads[c].iter().filter(|&&x| x != p && w.players[x].gen() > w.players[p].gen()).count());
         let mut v: Vec<usize> = (0..w.players.len()).filter(|&p| {
             let pl = &w.players[p];
             if pl.team != 0 || pl.retired || pl.club == me { return false; }
@@ -1663,7 +1659,7 @@ fn market_search(state: State<AppState>, club_uid: String, filter: MarketFilter)
                 && pl.gen() >= filter.gen_min && (filter.gen_max == 0 || pl.gen() <= filter.gen_max) && pl.potential >= filter.pot_min
                 && (filter.value_max_eur == 0 || w.market_value(p) <= filter.value_max_eur * 100)
                 && (filter.level == 0 || pl.club.is_some_and(|c| w.level(c) == filter.level))
-                && (filter.status.is_empty() || filter.status == "tous" || w.market_status(p) == filter.status)
+                && (filter.status.is_empty() || filter.status == "tous" || status(p) == filter.status)
         }).collect();
         match filter.sort.as_str() {
             "valeur" => v.sort_by_key(|&p| (std::cmp::Reverse(w.market_value(p)), p)),
@@ -1675,11 +1671,11 @@ fn market_search(state: State<AppState>, club_uid: String, filter: MarketFilter)
         v.truncate(if filter.limit == 0 { 60 } else { filter.limit.min(200) });
         let rows: Vec<_> = v.into_iter().map(|p| {
             let pl = &w.players[p];
-            let interest: Vec<String> = w.interested_clubs(p).into_iter().map(|c| w.clubs[c].name.clone()).collect();
+            let interest: Vec<String> = w.interested_among(p, &squads).into_iter().map(|c| w.clubs[c].name.clone()).collect();
             serde_json::json!({ "uid": pl.uid, "name": pl.name, "age": pl.age(day), "pos": pl.pos.label(), "gen": pl.gen(), "potential": pl.potential,
                 "value": w.market_value(p), "ask": me.map(|m| w.asking_for(p, m)).unwrap_or(0), "wage": pl.wage, "contract_end": pl.contract_end_year,
                 "club": pl.club.map(|c| w.clubs[c].name.clone()), "division": pl.club.map(|c| w.division_name(&w.clubs[c].division)),
-                "status": w.market_status(p), "interest": interest })
+                "status": status(p), "interest": interest })
         }).collect();
         serde_json::json!({ "total": total, "rows": rows })
     })

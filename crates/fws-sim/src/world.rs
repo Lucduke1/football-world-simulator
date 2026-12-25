@@ -50,6 +50,9 @@ pub struct World {
     pub loans: Vec<(PlayerIdx, ClubIdx, ClubIdx)>,
     #[serde(skip)]
     pub outbox: Outbox,
+    /// Effectifs par club, valables pendant les matchs d'une journée seulement (aucun mouvement de joueur) ; vide sinon.
+    #[serde(skip)]
+    roster: Vec<Vec<PlayerIdx>>,
     pub notes: Vec<String>,
     #[serde(default)]
     pub investigations: Vec<crate::mfa::Investigation>,
@@ -153,9 +156,23 @@ impl World {
         if self.clubs[c].kind == KIND_NATION {
             return self.nation_of(c).map(|n| self.nations[n].callups.clone()).unwrap_or_default();
         }
+        if let Some(r) = self.roster.get(c) {
+            return r.clone();
+        }
         (0..self.players.len())
             .filter(|&p| self.players[p].club == Some(c) && !self.players[p].retired && self.players[p].team == 0)
             .collect()
+    }
+
+    /// Effectifs de tous les clubs en un seul parcours (sélections : liste vide). Même contenu et même ordre que `squad`.
+    pub fn squads(&self) -> Vec<Vec<PlayerIdx>> {
+        let mut v = vec![vec![]; self.clubs.len()];
+        for (i, p) in self.players.iter().enumerate() {
+            if let (Some(c), false, 0) = (p.club, p.retired, p.team) {
+                v[c].push(i);
+            }
+        }
+        v
     }
 
     pub fn new(seed: u64, pyramid: Pyramid, clubs: &[InitClub], players: &[InitPlayer]) -> World {
@@ -186,6 +203,7 @@ impl World {
             proposed: None,
             loans: vec![],
             outbox: Outbox::default(),
+            roster: vec![],
             notes,
             investigations: vec![],
             ceremony: None,
@@ -527,9 +545,13 @@ impl World {
                 self.ready_nation(self.fixtures[i].away);
             }
         }
+        if !todays.is_empty() {
+            self.roster = self.squads();
+        }
         for i in todays {
             self.play_fixture(i);
         }
+        self.roster = vec![];
         // Les barrages sont fixés dès la dernière journée de championnat jouée.
         if d == dates.league_days[37] && !self.fixtures.iter().any(|f| matches!(f.comp, Competition::Playoff { .. })) {
             self.schedule_playoffs();

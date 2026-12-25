@@ -44,3 +44,7 @@
 - L'analyse des dossiers est un système de règles interne au jeu, sans service d'intelligence artificielle externe.
 - Formats, calendriers, coefficients et niveaux des sélections et des clubs fictifs : provisoires.
 - Un sélectionneur ne peut pas modifier sa liste pendant un rassemblement.
+
+## V0.11 — limites connues
+- Taille des parties : environ 70 Mo par saison, surtout le détail des matchs ; chaque avance recopie le fichier pour le point automatique. Format inchangé dans cette version.
+- Les couleurs du mode PLAYER et les écussons viennent du nom du club, pas du champ « Couleurs ».

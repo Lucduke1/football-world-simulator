@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { sim, ATTR_LABELS } from "../../ipc/sim";
+import { sim, ATTR_LABELS, type PlayerOut } from "../../ipc/sim";
+import { useMode } from "../../theme/mode";
+import { Radar } from "../../theme/art";
 import { Card, Gen, Table, useLoad } from "../../components/ui";
 import { fr, type Role } from "../../i18n/fr";
 import { useGame } from "./nav";
@@ -215,10 +217,10 @@ export function Cup() {
   return (
     <>
       <Card wide title={`Coupe de Miréva ${sn(d.season)}`}>
-        <div className="stat-row"><Stat l="Tour actuel" v={d.rounds[Math.max(1, d.round) - 1].name} /><Stat l="Clubs encore en lice" v={d.alive} /><Stat l="Prochain tirage" v={next ? `${next.name} : ${next.draw}` : "Tous effectués"} />{d.winner && <Stat l="Vainqueur" v={d.winner} />}</div>
+        <div className="stat-row"><Stat l="Tour actuel" v={d.rounds[Math.max(1, d.round) - 1].name} /><Stat l="Clubs encore en lice" v={d.alive} /><Stat l="Prochain tirage" v={next ? next.draw ? `${next.name} : ${next.draw}` : `${next.name}, matchs dès le ${next.days[0]}` : "Tous effectués"} />{d.winner && <Stat l="Vainqueur" v={d.winner} />}</div>
         <div className="chips">{d.mine.map((m: any) => <span key={m[0]} className="chip">{m[1]} : {m[2] ? <span className="ok">{d.winner === m[1] ? "vainqueur" : "en lice"}</span> : <span className="error">éliminé</span>}</span>)}</div>
         <Tabs items={d.rounds.map((x: any) => [String(x.n), `${x.name}${x.status === "terminé" ? " ✓" : x.status === "en cours" ? " •" : ""}`])} value={String(cur)} onChange={(k) => setSel(Number(k))} />
-        {r.status === "à venir" ? <p className="muted">Ce tour ({r.clubs} clubs) se débloque quand le précédent est terminé. Tirage le {r.draw}, match(s) le {r.days.join(" et le ")}.</p> : <>
+        {r.status === "à venir" ? <p className="muted">Ce tour ({r.clubs} clubs) {r.draw ? `se débloque quand le précédent est terminé. Tirage le ${r.draw}, match(s)` : "ouvre la compétition. Match(s)"} le {r.days.join(" et le ")}.</p> : <>
           <p>{r.name} : {r.status}. {r.clubs} clubs, {done.length} qualifié(s) et {done.length} éliminé(s) sur {r.ties.length} confrontation(s). Dates : {r.days.join(" et ")}.</p>
           <input placeholder="Rechercher un club dans ce tour" value={q} onChange={(e) => setQ(e.target.value)} />
           <Ties key={cur} rows={r.ties} q={q} /></>}
@@ -313,6 +315,17 @@ export function ClubEleven({ club }: { club: string }) {
 }
 
 // ---------- Fenêtre joueur ----------
+/** Carte de joueur du mode PLAYER. */
+export const PlayerCard = ({ p }: { p: PlayerOut }) => (
+  <span className={"pc " + (p.gen >= 85 ? "elite" : p.gen >= 75 ? "gold" : p.gen >= 65 ? "silver" : "bronze")}>
+    <span className="pc-top"><span className="pc-gen"><b>{p.gen}</b><i>{p.pos}</i></span><Avatar name={p.name} uid={p.uid} /></span>
+    <span className="pc-name">{p.name}</span>
+    <span className="pc-club">{p.club ?? "Libre"} · {p.age} ans</span>
+    <span className="pc-attrs">{ATTR_LABELS.map((l, i) => <span key={l} title={l}><i>{l.slice(0, 3)}</i><b>{p.attrs[i]}</b></span>)}</span>
+    <span className="pc-foot"><span>{p.value}</span><span>{p.apps} MJ · {p.goals} B</span></span>
+    {(p.injured || p.suspended > 0) && <span className="pc-alert">{p.injured ? "Blessé" : "Suspendu"}</span>}
+  </span>
+);
 function Avatar({ name, uid }: { name: string; uid: string }) {
   let h = 7; for (const ch of uid + name) h = (h * 33 + ch.charCodeAt(0)) >>> 0;
   const skin = ["#f3cfb3", "#e2b08c", "#c68a5e", "#99623c", "#6d4327"][h % 5], hair = ["#1d1512", "#3b2417", "#6b4423", "#a9793f", "#2a2a2e"][(h >> 4) % 5], shirt = `hsl(${(h >> 8) % 360} 55% 42%)`, cut = (h >> 6) % 3;
@@ -328,7 +341,7 @@ function SeasonDetail({ l, onBack }: { l: any; onBack: () => void }) {
     <h3>Attributs en fin de saison</h3><Attrs v={l.attrs} />
   </>;
 }
-const Attrs = ({ v }: { v: number[] }) => <div className="attrs">{ATTR_LABELS.map((l, i) => <div key={l} className="attr"><span>{l}</span><div className="bar"><div style={{ width: `${v[i]}%` }} /></div><span className="mono">{v[i]}</span></div>)}</div>;
+const Attrs = ({ v }: { v: number[] }) => <div className="attrs-wrap">{useMode() === "player" && <Radar labels={ATTR_LABELS} v={v} />}<div className="attrs">{ATTR_LABELS.map((l, i) => <div key={l} className="attr"><span>{l}</span><div className="bar"><div style={{ width: `${v[i]}%` }} /></div><span className="mono">{v[i]}</span></div>)}</div></div>;
 
 export function PlayerWindow({ uid, onClose, manage }: { uid: string; onClose: () => void; manage: (p: any, reload: () => void) => ReactNode }) {
   const { status, go } = useGame();

@@ -153,13 +153,18 @@ impl World {
     // ---------- Marché ----------
     /// Clubs de l'IA susceptibles d'être intéressés par le joueur (besoin sportif et moyens financiers).
     pub fn interested_clubs(&self, p: PlayerIdx) -> Vec<ClubIdx> {
+        self.interested_among(p, &self.squads())
+    }
+
+    /// Même règle, avec les effectifs (`squads`) déjà établis : pour les listes de joueurs.
+    pub fn interested_among(&self, p: PlayerIdx, squads: &[Vec<PlayerIdx>]) -> Vec<ClubIdx> {
         let pl = &self.players[p];
         let value = self.market_value(p);
         let mut v: Vec<ClubIdx> = (0..self.clubs.len())
             .filter(|&c| self.clubs[c].country == "MIR" && !self.clubs[c].controlled && Some(c) != pl.club && self.clubs[c].transfer_ban_until <= self.day)
             .filter(|&c| self.clubs[c].balance / 4 >= value)
             .filter(|&c| {
-                let weakest = self.squad(c).iter().filter(|&&q| self.players[q].pos.line() == pl.pos.line()).map(|&q| self.players[q].gen()).min().unwrap_or(0);
+                let weakest = squads[c].iter().filter(|&&q| self.players[q].pos.line() == pl.pos.line()).map(|&q| self.players[q].gen()).min().unwrap_or(0);
                 weakest + 3 < pl.gen()
             })
             .collect();
@@ -170,12 +175,17 @@ impl World {
 
     /// Statut de marché d'un joueur d'un club de l'IA : libre, transférable, prêtable ou sous contrat.
     pub fn market_status(&self, p: PlayerIdx) -> &'static str {
+        self.market_status_ranked(p, |c| self.rank_in(c, p))
+    }
+
+    /// Même règle ; `rank` donne le rang du joueur dans son club.
+    pub fn market_status_ranked(&self, p: PlayerIdx, rank: impl Fn(ClubIdx) -> usize) -> &'static str {
         let pl = &self.players[p];
         let Some(c) = pl.club else { return "libre" };
         if self.clubs[c].controlled {
             return if self.listed.iter().any(|(q, _)| *q == p) { "transférable" } else { "sous contrat" };
         }
-        let rank = self.rank_in(c, p);
+        let rank = rank(c);
         let age = pl.age(WorldDay(self.day));
         if pl.contract_end_year <= self.season + 1 || rank >= 18 || age >= 33 {
             "transférable"

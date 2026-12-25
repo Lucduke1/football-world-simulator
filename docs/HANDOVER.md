@@ -1,6 +1,6 @@
 # Passation
 
-## État au 2026-12-25 (V0.10.0)
+## État au 2026-12-25 (V0.11.0)
 
 Le jeu est jouable de bout en bout. La V0.10 est développée et testée sous Windows, en attente de validation par l'utilisateur.
 
@@ -14,8 +14,11 @@ Le jeu est jouable de bout en bout. La V0.10 est développée et testée sous Wi
 ### Règle de compatibilité
 Tout nouveau champ de `World`, `Club` ou `Player` porte `#[serde(default)]` ; compléter `upgrade()` et augmenter `VERSION`.
 
+### Modes graphiques
+Pages communes : styles PRO dans `ui/src/theme/theme.css`, PLAYER dans `player.css` (tout sélecteur sous `[data-mode="player"]`), choix dans `mode.tsx`.
+
 ## Prochaines actions
-1. Validation de la V0.10 par l'utilisateur, en particulier les hypothèses D-46 à D-52 (DECISIONS.md).
+1. Validation de la V0.11, puis de la V0.10 par l'utilisateur, en particulier les hypothèses D-46 à D-52 (DECISIONS.md).
 2. Voir KNOWN_ISSUES.md, section V0.10.
 
 ## Commandes de reprise

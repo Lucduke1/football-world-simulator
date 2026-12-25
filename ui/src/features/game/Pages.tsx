@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { sim, ATTR_LABELS, type ClubRow, type FixtureOut, type MatchDetail, type PlayerOut, type SimStatus } from "../../ipc/sim";
-import { Card, Gen, Msg, Pager, Table, useLoad } from "../../components/ui";
+import { Card, Gen, Msg, Pager, Table, useDebounced, useLoad } from "../../components/ui";
+import { useMode } from "../../theme/mode";
+import { hueOf, Stadium } from "../../theme/art";
 import { useGame } from "./nav";
 import { AwardsList } from "./Deals";
-import { Cup, ClubEleven, Debts, EuroExtra, Pitch, PlayerLink, eur } from "./V10";
+import { Cup, ClubEleven, Debts, EuroExtra, Pitch, PlayerCard, PlayerLink, eur } from "./V10";
 
 export const NotStarted = () => {
   const { go } = useGame();
@@ -18,11 +20,11 @@ function dayOf(iso: string): number {
 export function MatchList({ rows }: { rows: FixtureOut[] }) {
   const { go } = useGame();
   return <Table rows={rows} empty="Aucun match." onRow={(f) => f.score && go("match", `${f.season}:${f.id}`)} cols={[
-    { head: "Date", cell: (f) => f.date },
-    { head: "Compétition", cell: (f) => f.competition },
-    { head: "Domicile", cell: (f) => f.home, className: "right" },
-    { head: "Score", cell: (f) => f.score ? <strong>{f.score}</strong> : <span className="muted">—</span>, className: "center" },
-    { head: "Extérieur", cell: (f) => f.away },
+    { head: "Date", cell: (f) => <span title={f.date}>{f.date.slice(8)}/{f.date.slice(5, 7)}/{f.date.slice(2, 4)}</span> },
+    { head: "Compétition", cell: (f) => <span className="cut" title={f.competition}>{f.competition}</span> },
+    { head: "Domicile", cell: (f) => <span className="clubcell rev"><Crest name={f.home} />{f.home}</span>, className: "right home" },
+    { head: "Score", cell: (f) => f.score ? <strong className="score">{f.score}</strong> : <span className="score void">—</span>, className: "center" },
+    { head: "Extérieur", cell: (f) => <span className="clubcell"><Crest name={f.away} />{f.away}</span> },
   ]} />;
 }
 
@@ -80,11 +82,11 @@ export function Leagues() {
         <select value={div} onChange={(e) => { setDiv(e.target.value); setGrp("A"); }}>{status.divisions.map((d) => <option key={d[0]} value={d[0]}>{d[1]}</option>)}</select>
         <select value={grp} onChange={(e) => setGrp(e.target.value)}>{groups.map((g) => <option key={g}>{g}</option>)}</select>
       </div>}>
-      <Table rows={rows.data ?? []} onRow={(r) => go("clubs", r.club.uid)} cols={[
+      <Table rows={rows.data ?? []} onRow={(r) => go("clubs", r.club.uid)} rowClass={(r) => `standing ${r.pos <= 3 ? "podium" : ""} z-${zone.get(r.club.uid) ?? "none"} ${r.club.controlled ? "mine" : ""}`} cols={[
         { head: "#", cell: (r) => <span className="rank">{r.pos}{r.played > 0 && <ZoneIcon k={zone.get(r.club.uid)} />}</span> },
         { head: "Club", cell: (r) => <span className="clubcell"><Crest name={r.club.name} />{r.club.name}{r.club.controlled && <span className="tag tag-official">vous</span>}{r.club.generated && <span className="tag">généré</span>}</span> },
         { head: "J", cell: (r) => r.played }, { head: "G", cell: (r) => r.won }, { head: "N", cell: (r) => r.drawn }, { head: "P", cell: (r) => r.lost },
-        { head: "BP", cell: (r) => r.gf }, { head: "BC", cell: (r) => r.ga }, { head: "Diff", cell: (r) => r.gf - r.ga }, { head: "Pts", cell: (r) => <strong>{r.points}</strong> },
+        { head: "BP", cell: (r) => r.gf }, { head: "BC", cell: (r) => r.ga }, { head: "Diff", cell: (r) => r.gf - r.ga }, { head: "Pts", cell: (r) => <span className="pts"><i style={{ width: `${Math.max(0, Math.min(100, (r.points / Math.max(1, rows.data?.[0]?.points ?? 1)) * 100))}%` }} /><strong>{r.points}</strong></span> },
       ]} />
       <p className="snap-meta legend"><ZoneIcon k="up" /> montée <ZoneIcon k="barrage" /> barrage <ZoneIcon k="down" /> descente — projection d'après le classement actuel (validée par la MFA en fin de saison).</p>
       <p className="snap-meta">Départage provisoire (D-02 non tranchée) : points, différence de buts, buts marqués, fair-play.</p>
@@ -116,13 +118,12 @@ export function Calendar() {
 // ---------- Compétitions ----------
 export function Competitions() {
   const { status, tick } = useGame();
-  const rows = useLoad(() => (status?.started ? sim.fixtures(0, 99999, null, 5000) : Promise.resolve([])), [tick, status?.date]);
+  const rows = useLoad(() => (status?.started ? sim.fixtures(0, 99999, null, 5000, true) : Promise.resolve([])), [tick, status?.date]);
   if (!status?.started) return <NotStarted />;
-  const po = (rows.data ?? []).filter((f) => f.competition.startsWith("Barrage"));
   return (
     <>
       <Cup />
-      <Card wide title="Barrages de montée"><MatchList rows={po} /></Card>
+      <Card wide title="Barrages de montée"><MatchList rows={rows.data ?? []} /></Card>
     </>
   );
 }
@@ -186,7 +187,8 @@ export function Players({ param }: { param?: string }) {
   const [sort, setSort] = useState("gen");
   const [free, setFree] = useState(false);
   const [offset, setOffset] = useState(0);
-  const page = useLoad(() => (status?.started ? sim.players(q, pos || null, sort, offset, 50, free) : Promise.resolve({ total: 0, items: [] })), [q, pos, sort, offset, free, tick, status?.date]);
+  const dq = useDebounced(q);
+  const page = useLoad(() => (status?.started ? sim.players(dq, pos || null, sort, offset, 50, free) : Promise.resolve({ total: 0, items: [] })), [dq, pos, sort, offset, free, tick, status?.date]);
   if (!status?.started) return <NotStarted />;
   return (
     <>
@@ -197,7 +199,7 @@ export function Players({ param }: { param?: string }) {
           <select value={sort} onChange={(e) => setSort(e.target.value)}><option value="gen">GEN</option><option value="potential">Potentiel</option><option value="goals">Buts</option><option value="age">Âge</option></select>
           <label className="check"><input type="checkbox" checked={free} onChange={(e) => setFree(e.target.checked)} /> Libres</label>
         </div>}>
-        <Table rows={page.data?.items ?? []} onRow={(p) => openPlayer(p.uid)} cols={[
+        <Table rows={page.data?.items ?? []} onRow={(p) => openPlayer(p.uid)} card={(p) => <PlayerCard p={p} />} cols={[
           { head: "Nom", cell: (p) => <>{p.name}{p.generated && <span className="tag">généré</span>}{p.injured && <span className="tag tag-err">blessé</span>}</> },
           { head: "Âge", cell: (p) => p.age }, { head: "Poste", cell: (p) => p.pos }, { head: "Profil", cell: (p) => p.profile }, { head: "GEN", cell: (p) => <Gen v={p.gen} /> }, { head: "Pot.", cell: (p) => p.potential },
           { head: "Club", cell: (p) => p.club ?? <span className="muted">libre</span> }, { head: "Valeur", cell: (p) => p.value }, { head: "MJ", cell: (p) => p.apps }, { head: "Buts", cell: (p) => p.goals },
@@ -251,7 +253,9 @@ export function Clubs({ param }: { param?: string }) {
   const [q, setQ] = useState("");
   const [uid, setUid] = useState<string | null>(param ?? null);
   useEffect(() => setUid(param ?? null), [param]);
-  const list = useLoad(() => (status?.started && !uid ? sim.clubs(q) : Promise.resolve([])), [q, uid, tick]);
+  const mode = useMode();
+  const dq = useDebounced(q);
+  const list = useLoad(() => (status?.started && !uid ? sim.clubs(dq) : Promise.resolve([])), [dq, uid, tick]);
   const det = useLoad(() => (status?.started && uid ? sim.club(uid) : Promise.resolve(null)), [uid, tick, status?.date]);
   const [amount, setAmount] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -263,7 +267,8 @@ export function Clubs({ param }: { param?: string }) {
     const d = det.data;
     return (
       <>
-        <Card wide title={d.club.name} actions={<button className="btn" onClick={() => go("clubs")}>‹ Tous les clubs</button>}>
+        <Card wide title={d.club.name} actions={<button className="btn" onClick={() => { setUid(null); go("clubs"); }}>‹ Tous les clubs</button>}>
+          {mode === "player" && <div className="club-id" style={{ "--hue": hueOf(d.club.name) } as CSSProperties}><Crest name={d.club.name} big /><div><b>{d.club.name}</b><span>{d.club.division} · {d.club.city}</span></div><Stadium name={d.stadium} club={d.club.name} capacity={d.capacity} /></div>}
           <dl className="facts">
             <dt>Division</dt><dd>{d.club.division} · groupe {d.club.group}</dd><dt>Ville · stade</dt><dd>{d.club.city} · {d.stadium} ({d.capacity.toLocaleString("fr-FR")} places)</dd>
             <dt>Couleurs</dt><dd>{d.colors}</dd><dt>Dispositif</dt><dd>{d.formation}{hon.data?.style ? ` · ${hon.data.style}` : ""}</dd>{hon.data?.philosophy && <><dt>Philosophie</dt><dd>{hon.data.philosophy}</dd></>}<dt>Entraîneur</dt><dd>{d.coach} (qualité {d.coach_quality}, provisoire)</dd><dt>Réputation</dt><dd>{d.club.reputation}</dd>
@@ -284,7 +289,7 @@ export function Clubs({ param }: { param?: string }) {
           <div className="stat"><small>Buts (saison)</small><b>{d.squad.reduce((a, p) => a + p.goals, 0)}</b></div><div className="stat"><small>Solde</small><b style={{ fontSize: 15 }} className={d.club.balance_cents < 0 ? "error" : "ok"}>{d.club.balance}</b></div>
         </div></Card>
         <Card wide title={`Effectif (${d.squad.length})`}>
-          <Table rows={d.squad} onRow={(p) => openPlayer(p.uid)} cols={[
+          <Table rows={d.squad} onRow={(p) => openPlayer(p.uid)} card={(p) => <PlayerCard p={p} />} cols={[
             { head: "Poste", cell: (p) => p.pos }, { head: "Nom", cell: (p) => <>{p.name}{p.generated && <span className="tag">généré</span>}{p.injured && <span className="tag tag-err">blessé</span>}{p.suspended > 0 && <span className="tag tag-err">suspendu</span>}</> },
             { head: "Âge", cell: (p) => p.age }, { head: "GEN", cell: (p) => <Gen v={p.gen} /> }, { head: "Pot.", cell: (p) => p.potential }, { head: "MJ", cell: (p) => p.apps }, { head: "Buts", cell: (p) => p.goals }, { head: "Salaire", cell: (p) => p.wage }, { head: "Contrat", cell: (p) => p.contract_end },
           ]} />
@@ -526,7 +531,7 @@ export async function downloadExport(what: string) {
 
 // ---------- Bandeau du club principal ----------
 export function Crest({ name, big }: { name: string; big?: boolean }) {
-  let h = 0; for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  const h = hueOf(name);
   const ini = name.replace(/^(AS|FC|SC|US|Union|Racing|Sporting|Entente|Académie Sportive de|Athletic)\s+/i, "").split(/[\s'’-]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
   return <span className={"crest" + (big ? " big" : "")} style={{ background: `linear-gradient(150deg, hsl(${h} 70% 55%), hsl(${(h + 40) % 360} 65% 30%))` }}>{ini}</span>;
 }
@@ -535,7 +540,7 @@ function ClubHero({ status, active, clubs, next, go }: { status: SimStatus; acti
   const c = clubs.find((x) => x.uid === uid);
   if (!uid) return null;
   return (
-    <section className="card wide hero" style={{ marginBottom: 0 }}>
+    <section className="card wide hero club-hero">
       <Crest name={name} big />
       <div>
         <h1>{name}</h1>
@@ -544,7 +549,7 @@ function ClubHero({ status, active, clubs, next, go }: { status: SimStatus; acti
       </div>
       <div className="next">
         <small>Prochain match</small>
-        {next ? <><b>{next.home} – {next.away}</b><span>{next.date} · {next.competition}</span></> : <span className="muted">Aucun match prévu</span>}
+        {next ? <><span className="versus"><Crest name={next.home} /><em>VS</em><Crest name={next.away} /></span><b>{next.home} – {next.away}</b><span>{next.date} · {next.competition}</span></> : <span className="muted">Aucun match prévu</span>}
         <button className="btn" onClick={() => go("clubs", uid)}>Voir le club ›</button>
       </div>
     </section>
