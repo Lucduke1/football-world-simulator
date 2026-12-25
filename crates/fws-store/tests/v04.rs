@@ -34,7 +34,7 @@ fn official_world_from_the_users_file_simulates_saves_and_reopens() {
     )
     .unwrap();
     let mut w = s.start_simulation().unwrap();
-    assert_eq!(w.clubs.len(), 571);
+    assert_eq!(w.clubs.iter().filter(|c| c.kind == 0).count(), 512 + 59 + 52);
     let official_clubs = w
         .clubs
         .iter()
@@ -61,6 +61,9 @@ fn official_world_from_the_users_file_simulates_saves_and_reopens() {
     );
     let imperial = w.clubs.iter().position(|c| c.name == "Impérial").unwrap();
     assert_eq!(w.clubs[imperial].capacity, 75_000);
+    // Dette fournie par le classeur Osiris, reprise telle quelle.
+    assert_eq!(w.clubs[imperial].debts.iter().map(|d| d.initial).sum::<i64>(), 1_300_000_000_00);
+    assert!(w.clubs[imperial].debts.iter().all(|d| d.from_file));
 
     let stop = AtomicBool::new(false);
     let r = w.advance_to(w.day + 45, &stop);

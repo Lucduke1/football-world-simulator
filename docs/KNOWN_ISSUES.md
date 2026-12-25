@@ -36,3 +36,11 @@
 - Pas de tests automatiques dédiés pour compositions sauvegardées, malus hors poste, droits par rôle, persistance des messages/négociations.
 - Audit complet du cahier des charges (point 8) non terminé.
 - Primes de performance comptées dans l'offre du joueur mais pas versées ; prime de signature versée à la signature.
+
+## V0.10 — limites connues
+- Une partie dont la saison est entamée garde ses coupes d'Europe à 24/24/16 clubs ; les 36 clubs et les compétitions de sélections commencent la saison suivante.
+- Les saisons jouées avant la V0.10 ne figurent pas dans l'historique des joueurs : elles n'avaient pas été enregistrées.
+- Portraits des joueurs : illustrations générées, aucune photo n'est fournie.
+- L'analyse des dossiers est un système de règles interne au jeu, sans service d'intelligence artificielle externe.
+- Formats, calendriers, coefficients et niveaux des sélections et des clubs fictifs : provisoires.
+- Un sélectionneur ne peut pas modifier sa liste pendant un rassemblement.

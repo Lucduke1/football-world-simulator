@@ -132,7 +132,6 @@ impl World {
                 awards.push(Award { key: key.into(), name: name.into(), kind: kind.into(), nominees, winner: None, by_default: false });
             }
         };
-        add("ballon", "Ballon d'Or de Miréva", "joueur", top(self, &|_| true, &|r| r.score, 6));
         add("meilleur", "Meilleur joueur de la saison", "joueur", top(self, &|r| r.lvl == 1, &|r| r.score, 5));
         add("jeune", "Meilleur jeune joueur", "joueur", top(self, &|r| r.age <= 21, &|r| r.score, 5));
         add("gardien", "Meilleur gardien", "joueur", top(self, &|r| r.line == 0, &|r| r.score, 5));

@@ -1,26 +1,28 @@
 # Passation
 
-## État au 2026-12-25
+## État au 2026-12-25 (V0.10.0)
 
-- V0.1 et V0.2 validées par l'utilisateur.
-- V0.3 écrite et testée sous Linux (73 tests ok, clippy sans avertissement, `npm run build` ok, `npm audit` 0, `cargo check -p fws-app` ok).
-- Livraison par bundle Git `fws-v0.3.bundle`.
-- Le classeur modèle de l'utilisateur est dans `data/official/Modele_Donnees_Mireva.xlsx` (vide : 128 identifiants, aucun nom).
+Le jeu est jouable de bout en bout. La V0.10 est développée et testée sous Windows, en attente de validation par l'utilisateur.
+
+### Où se trouve quoi (crates/fws-sim/src)
+- `mandates.rs` fonctions et droits ; `cases.rs` enquêtes ; `debts.rs` dettes ; `intl.rs` sélections ; `foreign.rs` clubs fictifs ;
+  `tactics.rs` dispositifs et profils ; `history.rs` carrière et mise à niveau des anciennes parties (`World::upgrade`, champ `version`).
+- Commandes de l'application : `crates/fws-app/src/v10.rs`. Interface : `ui/src/features/game/V10.tsx`.
+- Données tirées du classeur Osiris : `data/world/osiris.json` (budget, dette, tactique, philosophie, postes secondaires).
+- Schéma v5 : table `player_season`. Un fichier v4 est migré à l'ouverture, l'original est gardé en `.avant-migration-v4`.
+
+### Règle de compatibilité
+Tout nouveau champ de `World`, `Club` ou `Player` porte `#[serde(default)]` ; compléter `upgrade()` et augmenter `VERSION`.
 
 ## Prochaines actions
-
-1. Sur le PC : `git pull .\fws-v0.3.bundle master`, `cd ui; npm.cmd install`, `cargo test`, `cargo tauri dev`.
-2. Tests manuels de la V0.3 (`docs/TESTING.md`), puis validation.
-3. Point ouvert : 30 ou 31 groupes (AMENDEMENTS.md).
-4. V0.4 : génération des 384 clubs des divisions 5 à 9 (noms, villes, stades, capacités, identité temporaire) et pays étrangers
-   simplifiés ; exige des décisions sur la génération (noms, villes, capacités) à proposer à l'utilisateur.
+1. Validation de la V0.10 par l'utilisateur, en particulier les hypothèses D-46 à D-52 (DECISIONS.md).
+2. Voir KNOWN_ISSUES.md, section V0.10.
 
 ## Commandes de reprise
-
 ```powershell
 git log --oneline; git status
-cargo test
-cargo run -p fws-cli -- import-preview data\official\Modele_Donnees_Mireva.xlsx
+cargo test --release
 cd ui; npm.cmd install; npm.cmd run build; cd ..
 cd crates\fws-app; cargo tauri dev
 ```
+Test des parties V0.9 : définir FWS_OLD_SAVES sur un dossier contenant a.fws, b.fws et c.fws écrits par la V0.9.

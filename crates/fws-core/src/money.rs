@@ -17,6 +17,10 @@ impl Money {
     pub fn cents(self) -> i64 {
         self.0
     }
+    /// Arrondi à l'euro le plus proche (0,50 € s'éloigne de zéro).
+    pub fn round(self) -> Money {
+        Money((self.0.abs() + 50) / 100 * 100 * self.0.signum())
+    }
     pub fn checked_add(self, o: Money) -> Option<Money> {
         self.0.checked_add(o.0).map(Money)
     }
@@ -42,11 +46,11 @@ impl Neg for Money {
 }
 
 impl fmt::Display for Money {
-    /// Format français : 1 234 567,89 €
+    /// Format français, arrondi à l'euro le plus proche : 1 234 568 €
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let neg = self.0 < 0;
-        let abs = self.0.unsigned_abs();
-        let (eur, cts) = (abs / 100, abs % 100);
+        let r = self.round().0;
+        let neg = r < 0;
+        let eur = r.unsigned_abs() / 100;
         let digits = eur.to_string();
         let mut grouped = String::new();
         for (i, c) in digits.chars().enumerate() {
@@ -55,7 +59,7 @@ impl fmt::Display for Money {
             }
             grouped.push(c);
         }
-        write!(f, "{}{},{:02} €", if neg { "-" } else { "" }, grouped, cts)
+        write!(f, "{}{} €", if neg { "-" } else { "" }, grouped)
     }
 }
 
@@ -64,9 +68,14 @@ mod tests {
     use super::*;
     #[test]
     fn display_french() {
-        assert_eq!(Money(123456789).to_string(), "1\u{202F}234\u{202F}567,89 €");
-        assert_eq!(Money(-5).to_string(), "-0,05 €");
-        assert_eq!(Money::from_euros(40).to_string(), "40,00 €");
+        assert_eq!(Money(123456789).to_string(), "1\u{202F}234\u{202F}568 €");
+        assert_eq!(Money(-5).to_string(), "0 €");
+        assert_eq!(Money::from_euros(40).to_string(), "40 €");
+        // Exemples donnés par l'utilisateur.
+        assert_eq!(Money(124_578).round(), Money::from_euros(1_246));
+        assert_eq!(Money(87_500_042).round(), Money::from_euros(875_000));
+        assert_eq!(Money(250_000_090).round(), Money::from_euros(2_500_001));
+        assert_eq!(Money(-150).round(), Money::from_euros(-2));
     }
     #[test]
     fn exact_sum() {

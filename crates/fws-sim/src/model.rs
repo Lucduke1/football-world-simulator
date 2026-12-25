@@ -150,7 +150,23 @@ pub struct Club {
     pub lineups: Vec<Lineup>,
     #[serde(default)]
     pub active_lineup: usize,
+    /// 0 = club, 1 = vivier national hors compétitions, 2 = équipe nationale.
+    #[serde(default)]
+    pub kind: u8,
+    /// Philosophie et tactiques de l'entraîneur (fichier Osiris, sinon générées).
+    #[serde(default)]
+    pub philosophy: String,
+    #[serde(default)]
+    pub tactics: Vec<String>,
+    #[serde(default)]
+    pub debts: Vec<crate::debts::Debt>,
+    /// Palmarès : (saison, titre).
+    #[serde(default)]
+    pub honours: Vec<(i32, String)>,
 }
+
+pub const KIND_POOL: u8 = 1;
+pub const KIND_NATION: u8 = 2;
 
 /// Composition tactique enregistrée : onze avec leur poste, remplaçants, capitaine et tireurs.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -180,18 +196,17 @@ pub fn default_formation() -> String {
     "4-4-2".into()
 }
 
-pub const FORMATIONS: [&str; 6] = ["4-4-2", "4-3-3", "4-2-3-1", "3-5-2", "5-3-2", "4-5-1"];
+pub use crate::tactics::ALL as FORMATIONS;
 
 /// Nombre de défenseurs, milieux, attaquants.
 pub fn formation_lines(f: &str) -> [usize; 3] {
-    match f {
-        "4-3-3" => [4, 3, 3],
-        "4-2-3-1" => [4, 5, 1],
-        "3-5-2" => [3, 5, 2],
-        "5-3-2" => [5, 3, 2],
-        "4-5-1" => [4, 5, 1],
-        _ => [4, 4, 2],
+    let mut n = [0usize; 3];
+    for s in crate::tactics::get(f).slots {
+        if s.pos != Pos::G {
+            n[s.pos.line() as usize - 1] += 1;
+        }
     }
+    n
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -235,6 +250,77 @@ pub struct Player {
     pub career_apps: u32,
     /// GEN fixé à la main par l'EFL Manager : jamais écrasé par la progression (§28).
     pub edited: bool,
+    /// Profil de jeu (« Ailier créatif »…) et postes secondaires.
+    #[serde(default)]
+    pub profile: String,
+    #[serde(default)]
+    pub alt: Vec<Pos>,
+    /// Sélections nationales : carrière puis saison en cours (matchs, buts).
+    #[serde(default)]
+    pub caps: (u16, u16),
+    #[serde(default)]
+    pub caps_season: (u16, u16),
+    /// Références de début de saison (GEN, valeur en centimes).
+    #[serde(default)]
+    pub start: (u8, i64),
+    /// Passages dans d'autres clubs pendant la saison en cours, et statistiques à l'arrivée dans le club actuel.
+    #[serde(default)]
+    pub spells: Vec<Spell>,
+    #[serde(default)]
+    pub at_arrival: (u16, u16, u16),
+    /// Titres collectifs : (saison, titre).
+    #[serde(default)]
+    pub titles: Vec<(i32, String)>,
+    /// Changements de poste : (saison, ancien, nouveau).
+    #[serde(default)]
+    pub pos_changes: Vec<(i32, Pos, Pos)>,
+}
+
+/// Passage dans un club au cours d'une saison.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Spell {
+    pub club: String,
+    pub club_uid: String,
+    pub apps: u16,
+    pub goals: u16,
+    pub assists: u16,
+}
+
+/// Saison archivée d'un joueur (table player_season).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SeasonLine {
+    pub uid: String,
+    pub season: i32,
+    pub club: String,
+    pub club_uid: String,
+    pub division: String,
+    pub team: u8,
+    pub pos: String,
+    pub profile: String,
+    pub age: i32,
+    pub gen_start: u8,
+    pub gen_end: u8,
+    pub potential: u8,
+    pub attrs: [u8; 6],
+    pub value_start: i64,
+    pub value_end: i64,
+    pub wage: i64,
+    pub apps: u16,
+    pub goals: u16,
+    pub assists: u16,
+    pub clean_sheets: u16,
+    pub yellows: u16,
+    pub reds: u16,
+    pub rating: f32,
+    pub caps: u16,
+    pub intl_goals: u16,
+    pub spells: Vec<Spell>,
+    pub titles: Vec<String>,
+}
+
+/// Arrondit un montant en centimes à l'euro le plus proche (aucun centime dans le jeu).
+pub fn round_eur(c: i64) -> i64 {
+    fws_core::Money(c).round().0
 }
 
 impl Player {
@@ -284,7 +370,7 @@ impl Player {
         let contract = ((self.contract_end_year - season_year).clamp(0, 5) as f64 * 0.1 + 0.5).min(1.0);
         let fame = 1.0 + (self.fame() - 40.0).max(0.0) / 100.0 * 0.6;
         let old_fame = if age > 31.0 { 1.0 + (self.fame() - 70.0).max(0.0) / 100.0 } else { 1.0 };
-        (base * youth * old * old_fame * pos * perf * contract * fame * 100.0) as i64
+        round_eur((base * youth * old * old_fame * pos * perf * contract * fame * 100.0) as i64)
     }
 }
 
@@ -313,6 +399,17 @@ pub enum Competition {
         leg: u8,
         md: u8,
     },
+    /// SuperCoupe de Miréva : match unique de fin de saison.
+    SuperCup,
+    /// Sélections nationales. `key` = compétition ; group = 255 hors groupes ; round = journée ou tour ; ko = élimination directe.
+    Intl {
+        key: String,
+        name: String,
+        label: String,
+        group: u8,
+        round: u8,
+        ko: bool,
+    },
 }
 
 impl Competition {
@@ -338,6 +435,8 @@ impl Competition {
                 if *leg == 1 { "aller" } else { "retour" }
             ),
             Competition::Friendly => "Match amical".into(),
+            Competition::SuperCup => "SuperCoupe de Miréva".into(),
+            Competition::Intl { name, label, .. } => format!("{name} · {label}"),
             Competition::Euro { cup, stage, leg, md } => {
                 let n = crate::euro::NAMES[*cup as usize];
                 let lg = if *leg == 1 { "aller" } else { "retour" };
@@ -451,4 +550,10 @@ pub struct SeasonArchive {
     pub top_scorer: Option<(String, String, u16)>,
     pub tables: Vec<(String, String, Vec<(String, StandingRow)>)>,
     pub movements: Vec<(String, String, String, String)>,
+    /// SuperCoupe : vainqueur, finaliste, score.
+    #[serde(default)]
+    pub supercup: Option<(String, String, String)>,
+    /// Vainqueurs européens et internationaux : (compétition, vainqueur).
+    #[serde(default)]
+    pub others: Vec<(String, String)>,
 }

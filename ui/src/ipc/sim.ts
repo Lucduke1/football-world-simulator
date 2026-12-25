@@ -1,16 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export const FORMATIONS = ["4-4-2", "4-3-3", "4-2-3-1", "3-5-2", "5-3-2", "4-5-1"];
+export interface Mandate { id: number; role: string; role_name: string; entity: string; kind: "club" | "nation" | "org"; since: string; name: string; detail: string; balance: number | null; next: string | null; unread: number }
 export interface MoveView { club_uid: string; club: string; from: string; to: string; reason: string; up: boolean; licence: boolean; alternatives: [string, string][] }
 export interface Investigation { id: number; club_uid: string; club: string; subject: string; opened: string; closed: string | null; outcome: string | null }
 export interface Pending { kind: string; title: string; role: string; day: number }
-export interface SimStatus { started: boolean; date: string; season: number; pending: Pending[]; notes: string[]; controlled: [string, string][]; divisions: [string, string, string[]][] }
+export interface SimStatus { started: boolean; date: string; season: number; pending: Pending[]; notes: string[]; controlled: [string, string][]; mandates: Mandate[]; divisions: [string, string, string[]][] }
 export interface AdvanceReport { days: number; matches: number; stopped: string; date: string }
 export interface ClubRow { uid: string; name: string; division: string; division_id: string; group: string; city: string; reputation: number; balance: string; balance_cents: number; controlled: boolean; generated: boolean; squad: number; avg_gen: number }
 export interface StandingOut { pos: number; club: ClubRow; played: number; won: number; drawn: number; lost: number; gf: number; ga: number; points: number }
 export interface FixtureOut { season: number; id: number; date: string; day: number; competition: string; home: string; away: string; home_uid: string; away_uid: string; score: string | null }
 export interface PlayerOut {
-  uid: string; name: string; age: number; nationality: string; pos: string; gen: number; potential: number; attrs: number[]; club: string | null; club_uid: string | null;
+  uid: string; name: string; age: number; nationality: string; pos: string; profile: string; alt: string[]; gen: number; potential: number; attrs: number[]; club: string | null; club_uid: string | null;
   value: string; wage: string; contract_end: number; form: number; morale: number; fatigue: number; injured: boolean; suspended: number; apps: number; goals: number; assists: number;
   rating: number; career_apps: number; career_goals: number; generated: boolean; edited: boolean; retired: boolean;
 }
@@ -19,9 +19,9 @@ export interface LedgerRow { day: number; date: string; amount: number; kind: st
 export interface ClubDetail { club: ClubRow; stadium: string; capacity: number; colors: string; coach: string; coach_quality: number; points_penalty: number; formation: string; squad: PlayerOut[]; ledger: LedgerRow[]; totals: [string, string][] }
 export interface MatchEvent { minute: number; kind: string; home_side: boolean; player: number | null; other: number | null; x: number; y: number }
 export interface MatchResult { hg: number; ag: number; pens: [number, number] | null; extra_time: boolean; attendance: number; weather: string; events: MatchEvent[]; stats: { possession_home: number; shots: [number, number]; on_target: [number, number]; corners: [number, number]; fouls: [number, number]; offsides: [number, number]; saves: [number, number] } }
-export interface MatchDetail { fixture: FixtureOut; result: MatchResult; names: Record<string, string> }
+export interface MatchDetail { fixture: FixtureOut; result: MatchResult; names: Record<string, string>; uids: Record<string, string> }
 export interface NewsRow { day: number; date: string; category: string; title: string; body: string }
-export interface TransferRow { day: number; date: string; player: string; from_uid: string | null; to_uid: string; fee: number; kind: string }
+export interface TransferRow { day: number; date: string; player: string; player_uid: string; from_uid: string | null; to_uid: string; fee: number; kind: string }
 
 export const sim = {
   status: () => invoke<SimStatus>("sim_status"),
@@ -39,7 +39,7 @@ export const sim = {
   setFormation: (clubUid: string, formation: string) => invoke<void>("set_formation", { clubUid, formation }),
   renew: (playerUid: string, years: number, wageEuros: number) => invoke<string>("contract_renew", { playerUid, years, wageEuros }),
   release: (playerUid: string) => invoke<string>("contract_release", { playerUid }),
-  records: () => invoke<{ scorers: [string, string, number, number, boolean][]; hall_of_fame: [string, string, number, number][] }>("records"),
+  records: () => invoke<{ scorers: [string, string, number, number, boolean, string | null][]; hall_of_fame: [string, string, number, number, string | null][] }>("records"),
   inject: (clubUid: string, euros: number) => invoke<void>("owner_inject", { clubUid, euros }),
   mfaValidate: (role: string, swaps: [string, string][] = []) => invoke<void>("mfa_validate", { role, swaps }),
   movements: () => invoke<MoveView[]>("mfa_movements"),
@@ -50,8 +50,6 @@ export const sim = {
   merge: (role: string, a: string, b: string, name: string) => invoke<string>("mfa_merge", { role, a, b, name }),
   createClub: (role: string, slot: string, name: string, city: string, stadium: string, colors: string) => invoke<string>("mfa_create", { role, slot, name, city, stadium, colors }),
   quota: (role: string, division: string, n: number) => invoke<void>("mfa_quota", { role, division, n }),
-  investigate: (role: string, clubUid: string, subject: string) => invoke<number>("mfa_investigate", { role, clubUid, subject }),
-  closeCase: (role: string, id: number, outcome: string, points: number, fineEuros: number, banDays: number) => invoke<void>("mfa_close", { role, id, outcome, points, fineEuros, banDays }),
   financeState: (club_uid: string) => invoke<any>("finance_state", { clubUid: club_uid }),
   lineupState: (club_uid: string) => invoke<any>("lineup_state", { clubUid: club_uid }),
   lineupAuto: (club_uid: string, formation: string) => invoke<any>("lineup_auto", { clubUid: club_uid, formation }),
@@ -70,7 +68,25 @@ export const sim = {
   listPlayer: (role: string, player_uid: string, asking_eur: number, listed: boolean) => invoke<string>("list_player", { role, playerUid: player_uid, askingEur: asking_eur, listed }),
   loanIn: (role: string, club_uid: string, player_uid: string) => invoke<string>("loan_in", { role, clubUid: club_uid, playerUid: player_uid }),
   mailList: (role: string, club_uid: string | null) => invoke<any>("mail_list", { role, clubUid: club_uid }),
-  mailUnread: (role: string) => invoke<number>("mail_unread", { role }),
+  mailUnread: (role: string, clubUid: string | null) => invoke<number>("mail_unread", { role, clubUid }),
+  mandates: () => invoke<{ mandates: Mandate[]; nations: [string, string][] }>("mandates_state"),
+  mandateAdd: (role: string, entity: string) => invoke<string>("mandate_add", { role, entity }),
+  mandateRemove: (id: number) => invoke<string>("mandate_remove", { id }),
+  mandatesSet: (list: [string, string][]) => invoke<void>("mandates_set", { list }),
+  cases: (id: number | null) => invoke<any>("cases_state", { id }),
+  caseOpen: (clubUid: string, subject: string) => invoke<number>("case_open", { clubUid, subject }),
+  caseRead: (id: number, piece: number) => invoke<void>("case_read", { id, piece }),
+  caseAction: (id: number, action: string) => invoke<string>("case_action", { id, action }),
+  caseDecide: (id: number, f: any) => invoke<string>("case_decide", { id, decision: f.decision, motive: f.motive, points: f.points, fineEur: f.fine, banDays: f.ban, licence: f.licence }),
+  debts: (clubUid: string) => invoke<any>("debts_state", { clubUid }),
+  debtRepay: (clubUid: string, id: number, euros: number) => invoke<string>("debt_repay", { clubUid, id, euros }),
+  cup: () => invoke<any>("cup_state"),
+  intl: () => invoke<any>("intl_state"),
+  selection: (uid: string) => invoke<any>("selection_state", { uid }),
+  selectionCall: (uid: string, playerUid: string, on: boolean) => invoke<string>("selection_call", { uid, playerUid, on }),
+  selectionAuto: (uid: string) => invoke<string>("selection_auto", { uid }),
+  profile: (uid: string) => invoke<any>("player_profile", { uid }),
+  clubHonours: (uid: string) => invoke<any>("club_honours", { uid }),
   mailRead: (id: number) => invoke<void>("mail_read", { id }),
   mailStar: (id: number) => invoke<void>("mail_star", { id }),
   mailAction: (role: string, id: number, kind: string, arg: string) => invoke<string>("mail_action", { role, id, kind, arg }),

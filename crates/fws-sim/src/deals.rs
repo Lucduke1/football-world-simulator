@@ -231,7 +231,7 @@ impl World {
             Some(o) if self.clubs[c].reputation > self.clubs[o].reputation + 10 => 0.95,
             _ => 1.0,
         };
-        (base * prestige) as i64
+        round_eur((base * prestige) as i64)
     }
 
     fn deal_mut(&mut self, id: u32) -> Result<usize, String> {
@@ -262,7 +262,7 @@ impl World {
                 return Err("le joueur proposé en échange n'est pas dans votre club".into());
             }
         }
-        let swap_value = swap.map(|s| self.market_value(s) * 9 / 10).unwrap_or(0);
+        let swap_value = swap.map(|s| round_eur(self.market_value(s) * 9 / 10)).unwrap_or(0);
         let resale = self.market_value(d.player) * sell_on as i64 / 100 / 4;
         let worth = fee + bonus + swap_value + resale;
         let sname = self.clubs[seller].name.clone();
@@ -279,13 +279,13 @@ impl World {
             msg = format!("{sname} accepte l'offre. Passez à la négociation avec le joueur.");
             self.log(i, &sname, "Offre acceptée. Vous pouvez discuter du contrat avec le joueur.".into());
         } else if ratio >= 0.88 {
-            let new_ask = worth + (d.ask - worth) / 2;
-            self.deals[i].ask = new_ask.max(worth + 1);
+            let new_ask = round_eur(worth + (d.ask - worth) / 2);
+            self.deals[i].ask = new_ask.max(round_eur(worth) + 100);
             fee_set = false;
             msg = format!("{sname} fait une contre-proposition : {}.", Money(self.deals[i].ask));
             self.log(i, &sname, format!("Contre-proposition : il nous faut {} au total.", Money(self.deals[i].ask)));
         } else if ratio >= 0.65 {
-            self.deals[i].ask = d.ask * 98 / 100;
+            self.deals[i].ask = round_eur(d.ask * 98 / 100);
             fee_set = false;
             msg = format!("{sname} juge l'offre insuffisante (demande actuelle : {}).", Money(self.deals[i].ask));
             self.log(i, &sname, "Offre insuffisante. Revenez avec mieux.".into());
@@ -457,7 +457,7 @@ impl World {
                     return self.deal_sell_respond(id, "accept", 0);
                 }
                 if counter <= d.ask * 115 / 100 && self.deals[i].rounds < 5 {
-                    let mid = d.fee + (d.ask - d.fee) / 2;
+                    let mid = round_eur(d.fee + (d.ask - d.fee) / 2);
                     self.deals[i].fee = mid.max(d.fee);
                     self.log(i, &bname, format!("Nous montons à {}.", Money(self.deals[i].fee)));
                     return Ok(format!("{bname} propose {}.", Money(self.deals[i].fee)));
@@ -479,12 +479,13 @@ impl World {
             return Err("ce joueur n'est pas disponible au prêt".into());
         }
         let owner = self.players[p].club.ok_or("joueur sans club")?;
-        let fee = self.market_value(p) / 10;
+        let fee = round_eur(self.market_value(p) / 10);
         if fee > self.clubs[me].balance.max(0) {
             return Err("solde insuffisant pour les frais de prêt".into());
         }
         self.pay(me, -fee, "transferts", &format!("Frais de prêt : {}", self.players[p].name));
         self.pay(owner, fee, "transferts", &format!("Prêt de {}", self.players[p].name));
+        self.close_spell(p);
         self.loans.push((p, owner, me));
         self.players[p].club = Some(me);
         let name = self.players[p].name.clone();
@@ -499,7 +500,7 @@ impl World {
         }
         let dues: Vec<(ClubIdx, u8)> = self.sell_ons.iter().filter(|(q, _, _)| *q == p).map(|(_, c, pct)| (*c, *pct)).collect();
         for (c, pct) in dues {
-            let share = fee * pct as i64 / 100;
+            let share = round_eur(fee * pct as i64 / 100);
             if share > 0 && c != buyer {
                 let pname = self.players[p].name.clone();
                 if let Some(from) = self.players[p].club {
@@ -515,7 +516,7 @@ impl World {
     pub fn deals_tick(&mut self) {
         let mut rng = WorldSeed(self.seed).stream(&format!("deals/{}", self.day));
         // Offres pour les joueurs sur la liste des transferts (et offres spontanées pour les joueurs clés).
-        let controlled: Vec<ClubIdx> = (0..self.clubs.len()).filter(|&c| self.clubs[c].controlled).collect();
+        let controlled: Vec<ClubIdx> = (0..self.clubs.len()).filter(|&c| self.clubs[c].controlled && self.clubs[c].kind == 0).collect();
         for c in controlled {
             let sq = self.squad(c);
             for p in sq {
@@ -531,8 +532,8 @@ impl World {
                 let b = buyers[rng.below(buyers.len() as u64) as usize];
                 let value = self.market_value(p);
                 let base = listed.unwrap_or(value);
-                let bid = (base as f64 * (0.78 + rng.next_unit() * 0.25)) as i64;
-                let ceiling = (value as f64 * (1.05 + rng.next_unit() * 0.2)).max(bid as f64 * 1.05) as i64;
+                let bid = round_eur((base as f64 * (0.78 + rng.next_unit() * 0.25)) as i64);
+                let ceiling = (value as f64 * (1.05 + rng.next_unit() * 0.2)).max(bid as f64 * 1.05) as i64 / 100 * 100;
                 let id = self.next_deal;
                 self.next_deal += 1;
                 let (bn, pn) = (self.clubs[b].name.clone(), self.players[p].name.clone());
@@ -564,7 +565,7 @@ impl World {
         }
         // Rapport d'effectif de l'entraîneur chaque lundi ; blessures signalées dès qu'elles surviennent.
         for c in 0..self.clubs.len() {
-            if !self.clubs[c].controlled {
+            if !self.clubs[c].controlled || self.clubs[c].kind != 0 {
                 continue;
             }
             for p in self.squad(c) {
@@ -591,7 +592,7 @@ impl World {
                 }
                 if rng.below(100) < 30 {
                     let lvl = self.level(c);
-                    let amount = params::tv_monthly(lvl) * (2 + self.clubs[c].reputation as i64 / 25);
+                    let amount = round_eur(params::tv_monthly(lvl) * (2 + self.clubs[c].reputation as i64 / 25));
                     self.send_mail(&["president"], Some(c), "Sponsoring", "Proposition de sponsoring", &format!("Un partenaire propose {} pour une saison de visibilité sur le maillot.", Money(amount)), vec![act("Accepter", "sponsor_accept", &amount.to_string()), act("Refuser", "sponsor_refuse", "")]);
                 }
             }
@@ -612,7 +613,7 @@ impl World {
 
     pub fn welcome_all(&mut self) {
         for c in 0..self.clubs.len() {
-            if self.clubs[c].controlled {
+            if self.clubs[c].controlled && self.clubs[c].kind == 0 {
                 self.welcome(c);
             }
         }

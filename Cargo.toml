@@ -5,7 +5,7 @@ members = ["crates/fws-core", "crates/fws-rng", "crates/fws-rules", "crates/fws-
 default-members = ["crates/fws-core", "crates/fws-rng", "crates/fws-rules", "crates/fws-store", "crates/fws-import", "crates/fws-sim", "crates/fws-cli"]
 
 [workspace.package]
-version = "0.9.0"
+version = "0.10.0"
 edition = "2021"
 publish = false
 

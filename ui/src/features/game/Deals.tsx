@@ -3,6 +3,7 @@ import { sim } from "../../ipc/sim";
 import { Card, Table, useLoad } from "../../components/ui";
 import { useGame } from "./nav";
 import { NotStarted } from "./Pages";
+import { PlayerLink } from "./V10";
 
 const eur = (cents: number) => (cents / 100).toLocaleString("fr-FR", { maximumFractionDigits: 0 }) + " €";
 const CLUB_ROLES = ["president", "sporting_director"];
@@ -40,7 +41,7 @@ export function TransferMarket({ club }: { club: string | null }) {
           </div>
           <p className="muted">{market.data ? `${market.data.total} joueur(s) — ${Math.min(market.data.total, market.data.rows.length)} affiché(s).` : "Chargement…"}</p>
           <Table rows={market.data?.rows ?? []} cols={[
-            { head: "Joueur", cell: (r: any) => r.name }, { head: "Âge", cell: (r: any) => r.age }, { head: "Poste", cell: (r: any) => r.pos },
+            { head: "Joueur", cell: (r: any) => <PlayerLink uid={r.uid}>{r.name}</PlayerLink> }, { head: "Âge", cell: (r: any) => r.age }, { head: "Poste", cell: (r: any) => r.pos },
             { head: "GEN", cell: (r: any) => r.gen }, { head: "POT", cell: (r: any) => r.potential },
             { head: "Club", cell: (r: any) => r.club ?? "Libre" }, { head: "Div.", cell: (r: any) => r.division ?? "—" },
             { head: "Valeur", cell: (r: any) => eur(r.value), className: "right" }, { head: "Prix demandé", cell: (r: any) => r.club ? eur(r.ask) : "—", className: "right" },
@@ -63,7 +64,7 @@ export function TransferMarket({ club }: { club: string | null }) {
         {tab === "vente" && <>
           <p className="muted">Placez un joueur sur la liste des transferts avec un prix : les clubs de l'IA intéressés feront des offres (visibles ici et dans les messages).</p>
           <Table rows={squad.data ?? []} cols={[
-            { head: "Joueur", cell: (r: any) => r.name }, { head: "Âge", cell: (r: any) => r.age }, { head: "Poste", cell: (r: any) => r.pos }, { head: "GEN", cell: (r: any) => r.gen },
+            { head: "Joueur", cell: (r: any) => <PlayerLink uid={r.uid}>{r.name}</PlayerLink> }, { head: "Âge", cell: (r: any) => r.age }, { head: "Poste", cell: (r: any) => r.pos }, { head: "GEN", cell: (r: any) => r.gen },
             { head: "Valeur", cell: (r: any) => eur(r.value), className: "right" }, { head: "Salaire/sem.", cell: (r: any) => eur(r.wage), className: "right" }, { head: "Contrat", cell: (r: any) => r.contract_end },
             { head: "Liste", cell: (r: any) => r.listed ? <strong>{eur(r.listed)}</strong> : "—" },
             { head: "", cell: (r: any) => canAct ? <span className="form">
@@ -74,10 +75,10 @@ export function TransferMarket({ club }: { club: string | null }) {
           ]} />
         </>}
         {tab === "histo" && <Table rows={hist.data ?? []} empty="Aucun transfert pour l'instant." cols={[
-          { head: "Date", cell: (r: any) => r[0].date }, { head: "Joueur", cell: (r: any) => r[0].player }, { head: "De", cell: (r: any) => r[1] }, { head: "Vers", cell: (r: any) => r[2] }, { head: "Type", cell: (r: any) => r[0].kind }, { head: "Montant", cell: (r: any) => r[3], className: "right" },
+          { head: "Date", cell: (r: any) => r[0].date }, { head: "Joueur", cell: (r: any) => <PlayerLink uid={r[0].player_uid}>{r[0].player}</PlayerLink> }, { head: "De", cell: (r: any) => r[1] }, { head: "Vers", cell: (r: any) => r[2] }, { head: "Type", cell: (r: any) => r[0].kind }, { head: "Montant", cell: (r: any) => r[3], className: "right" },
         ]} />}
       </Card>
-      {!club && <Card wide title="Club requis"><p>Choisissez le rôle Président ou Directeur sportif et un club contrôlé.</p><button className="btn" onClick={() => go("accueil")}>Accueil</button></Card>}
+      {!club && <Card wide title="Club requis"><p>Activez une fonction de Président ou de Directeur sportif dans la barre du haut.</p><button className="btn" onClick={() => go("accueil")}>Accueil</button></Card>}
     </>
   );
 }
@@ -112,7 +113,7 @@ export function DealModal({ id, onClose }: { id: number; onClose: () => void }) 
         <div className="row-between"><h2>{d.selling ? "Offre reçue" : "Recrutement"} — {p.name}</h2><button className="btn" onClick={onClose}>Fermer</button></div>
         <p className="muted">{stageName} · tour {d.rounds}</p>
         <div className="stat-row" style={{ marginBottom: 16 }}>
-          <div className="stat"><small>Joueur</small><b>{p.name}</b><small>{p.pos} · {p.age} ans · GEN {p.gen} / POT {p.potential}</small></div>
+          <div className="stat"><small>Joueur</small><b><PlayerLink uid={p.uid}>{p.name}</PlayerLink></b><small>{p.pos} · {p.age} ans · GEN {p.gen} / POT {p.potential}</small></div>
           <div className="stat"><small>Club actuel</small><b>{p.club ?? "Libre"}</b><small>contrat jusqu'en {p.contract_end}</small></div>
           <div className="stat"><small>Valeur marchande</small><b>{eur(p.value)}</b><small>salaire actuel {eur(p.wage)}/sem.</small></div>
           <div className="stat"><small>{d.selling ? "Club acheteur" : "Votre club"}</small><b>{d.selling ? d.other : d.me}</b><small>solde {eur(d.balance)}</small></div>
@@ -177,7 +178,7 @@ export function Mailbox({ club }: { club: string | null }) {
   const doAct = async (m: any, a: any) => {
     try {
       const r = await sim.mailAction(role, m.id, a.kind, a.arg);
-      if (r.startsWith("page:")) go(r.slice(5));
+      if (r.startsWith("page:")) { const [pg, arg] = r.slice(5).split("#"); go(pg, arg); }
       else if (r.startsWith("deal:")) openDeal(Number(r.slice(5)));
       else setMsg(r);
     } catch (e) { setMsg(String(e)); }
@@ -232,7 +233,7 @@ export function AwardsPanel() {
               <div className="row-between"><strong>{a.name}</strong>
                 <span>{a.winner !== null ? <span className="ok">Lauréat : {a.nominees[a.winner].name}</span> : <button className="btn" onClick={() => setOpen(open === a.key ? null : a.key)}>{open === a.key ? "Fermer" : "Voir les nominés"}</button>}</span></div>
               {(open === a.key || a.winner !== null) && <Table rows={a.nominees.map((x: any, i: number) => ({ ...x, i }))} cols={[
-                { head: "Nominé", cell: (x: any) => <span>{a.winner === x.i ? "🏆 " : ""}{x.name}</span> }, { head: "Club", cell: (x: any) => x.club }, { head: "Poste", cell: (x: any) => x.pos }, { head: "GEN", cell: (x: any) => x.gen },
+                { head: "Nominé", cell: (x: any) => <span>{a.winner === x.i ? "🏆 " : ""}<PlayerLink uid={x.player_uid}>{x.name}</PlayerLink></span> }, { head: "Club", cell: (x: any) => x.club }, { head: "Poste", cell: (x: any) => x.pos }, { head: "GEN", cell: (x: any) => x.gen },
                 { head: "Statistiques", cell: (x: any) => x.stats }, { head: "Raison", cell: (x: any) => x.reason },
                 { head: "", cell: (x: any) => a.winner === null && role === "mfa" ? <button className="btn primary" onClick={() => void choose(a.key, x.i)}>Désigner</button> : null },
               ]} />}
@@ -242,7 +243,7 @@ export function AwardsPanel() {
       </Card>
       <Card wide title="Palmarès">
         <Table rows={st.data?.history ?? []} empty="Aucune récompense décernée pour l'instant." cols={[
-          { head: "Saison", cell: (r: any) => r.season }, { head: "Récompense", cell: (r: any) => r.award }, { head: "Lauréat", cell: (r: any) => r.winner }, { head: "Club", cell: (r: any) => r.club }, { head: "", cell: (r: any) => r.by_default ? "attribuée par défaut" : "" },
+          { head: "Saison", cell: (r: any) => r.season }, { head: "Récompense", cell: (r: any) => r.award }, { head: "Lauréat", cell: (r: any) => <PlayerLink uid={r.player_uid}>{r.winner}</PlayerLink> }, { head: "Club", cell: (r: any) => r.club }, { head: "", cell: (r: any) => r.by_default ? "attribuée par défaut" : "" },
         ]} />
       </Card>
     </>

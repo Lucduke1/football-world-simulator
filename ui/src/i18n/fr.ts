@@ -5,6 +5,7 @@ export const fr = {
     president: "Président de club",
     sporting_director: "Directeur sportif",
     coach: "Entraîneur",
+    national_coach: "Sélectionneur",
     efl_manager: "EFL Manager",
     player: "Joueur",
     observer: "Observateur",

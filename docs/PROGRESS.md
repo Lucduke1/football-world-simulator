@@ -7,7 +7,8 @@
 | V0.1 | validée par l'utilisateur le 2026-12-25 | Tests et application vérifiés sous Windows (capture 1920×1080). Non faits à la validation : installateur, lancement hors ligne, désinstallation, captures 1280×720, 2560×1440, 3840×2160 |
 | V0.2 | validée par l'utilisateur le 2026-12-25 | Montée de schéma, bac à sable, points de restauration et corbeille vérifiés sous Windows |
 | V0.3 | testée (Linux) | 73 tests automatiques passés, clippy sans avertissement, application compilée sous Linux ; à vérifier sous Windows |
-| V0.4 | non commencée | Génération des 384 clubs des divisions 5 à 9, pays étrangers ; attend la validation de la V0.3 |
+| V0.4 à V0.9 | livrées | Voir CHANGELOG.md, KNOWN_ISSUES.md et l'historique Git |
+| V0.10 | testée sous Windows | Tests automatiques et essai piloté de l'application sur une saison complète ; à valider par l'utilisateur |
 
 ## Fonctionnalités V0.2
 

@@ -99,6 +99,15 @@ pub fn generated_player(
         career_goals: 0,
         career_apps: 0,
         edited: false,
+        profile: String::new(),
+        alt: vec![],
+        caps: (0, 0),
+        caps_season: (0, 0),
+        start: (0, 0),
+        spells: vec![],
+        at_arrival: (0, 0, 0),
+        titles: vec![],
+        pos_changes: vec![],
     };
     let g = p.gen() as i32;
     // Talents exceptionnels rares (§32) : 1 sur 200 environ.
@@ -119,7 +128,7 @@ pub fn generated_player(
 pub fn wage_for(gen: u8, level: u8) -> i64 {
     let g = gen as f64;
     let base = ((g - 35.0).max(1.0) / 10.0).exp() * 400.0 * 100.0;
-    (base * [0.0, 1.9, 1.4, 0.75, 0.3, 0.18, 0.12, 0.08, 0.055, 0.045][level as usize]) as i64
+    round_eur((base * [0.0, 1.9, 1.4, 0.75, 0.3, 0.18, 0.12, 0.08, 0.055, 0.045][level as usize]) as i64)
 }
 
 /// Facteur de division : une valeur ou un salaire s'applique à l'échelle du club.
@@ -137,7 +146,7 @@ pub fn wage_quote(p: &Player, level: u8, rep: u8, day: WorldDay, rank_in_squad: 
     let status = match rank_in_squad { 0..=10 => 1.0, 11..=17 => 0.8, _ => 0.6 };
     let club = 0.8 + rep as f64 / 250.0;
     let term = 1.0 + (years.clamp(1, 6) - 3) as f64 * 0.02;
-    (base * young * old * star * status * club * term) as i64
+    round_eur((base * young * old * star * status * club * term) as i64)
 }
 
 /// Prix demandé par le club vendeur : valeur × contexte (joueur clé, jeune talent, situation, contrat).
@@ -148,37 +157,11 @@ pub fn asking_price(value: i64, key: bool, young_talent: bool, seller_rich: bool
     if seller_rich { k += 0.10; }
     if buyer_rich { k += 0.08; }
     if years_left <= 0 { k -= 0.6; } else if years_left == 1 { k -= 0.25; }
-    (value as f64 * k.max(0.2)) as i64
+    round_eur((value as f64 * k.max(0.2)) as i64)
 }
 
-/// Répartition du poste pour un effectif de 25 : 3 G, 8 défenseurs, 8 milieux, 6 attaquants.
-pub const SQUAD_POS: [Pos; 25] = [
-    Pos::G,
-    Pos::G,
-    Pos::G,
-    Pos::DC,
-    Pos::DC,
-    Pos::DC,
-    Pos::DC,
-    Pos::DD,
-    Pos::DD,
-    Pos::DG,
-    Pos::DG,
-    Pos::MDC,
-    Pos::MDC,
-    Pos::MC,
-    Pos::MC,
-    Pos::MC,
-    Pos::MOC,
-    Pos::MOC,
-    Pos::MC,
-    Pos::AD,
-    Pos::AG,
-    Pos::AD,
-    Pos::AG,
-    Pos::BU,
-    Pos::BU,
-];
+/// Répartition des postes d'un effectif de 25 (deux avant-centres, quatre ailiers, trois milieux défensifs…).
+pub const SQUAD_POS: [Pos; 25] = crate::foreign::BALANCED;
 
 pub struct Built {
     pub clubs: Vec<Club>,
@@ -272,6 +255,11 @@ pub fn build(
                     academy: 50,
                     lineups: vec![],
                     active_lineup: 0,
+                    kind: 0,
+                    philosophy: String::new(),
+                    tactics: vec![],
+                    debts: vec![],
+                    honours: vec![],
                 });
             }
         }
@@ -334,6 +322,15 @@ pub fn build(
             career_goals: 0,
             career_apps: 0,
             edited: false,
+            profile: String::new(),
+            alt: vec![],
+            caps: (0, 0),
+            caps_season: (0, 0),
+            start: (0, 0),
+            spells: vec![],
+            at_arrival: (0, 0, 0),
+            titles: vec![],
+            pos_changes: vec![],
         };
         p.potential = ip.potential.unwrap_or(p.gen()).max(p.gen());
         p.wage = wage_for(p.gen(), lvl);
@@ -349,7 +346,7 @@ pub fn build(
             .collect();
         let mut n = 0;
         for pos in SQUAD_POS {
-            if let Some(k) = have.iter().position(|&h| h.line() == pos.line()) {
+            if let Some(k) = have.iter().position(|&h| h == pos).or_else(|| have.iter().position(|&h| h.line() == pos.line())) {
                 have.remove(k);
                 continue;
             }

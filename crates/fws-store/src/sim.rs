@@ -30,6 +30,7 @@ pub struct TransferRow {
     pub day: i64,
     pub date: String,
     pub player: String,
+    pub player_uid: String,
     pub from_uid: Option<String>,
     pub to_uid: String,
     pub fee: i64,
@@ -142,9 +143,12 @@ impl Store {
             })
             .optional()?;
         match json {
-            Some(j) => Ok(Some(serde_json::from_str(&j).map_err(|e| {
-                StoreError::Integrity(format!("état du monde illisible : {e}"))
-            })?)),
+            Some(j) => {
+                let mut w: World = serde_json::from_str(&j).map_err(|e| StoreError::Integrity(format!("état du monde illisible : {e}")))?;
+                // Partie d'une version antérieure : complétée ici, écrite à la prochaine sauvegarde.
+                w.upgrade();
+                Ok(Some(w))
+            }
             None => Ok(None),
         }
     }
@@ -202,6 +206,10 @@ impl Store {
             for a in &ob.archives {
                 ins.execute(params![a.season, serde_json::to_string(a).unwrap()])?;
             }
+            let mut ins = tx.prepare("INSERT OR REPLACE INTO player_season (season, player_uid, json) VALUES (?1,?2,?3)")?;
+            for l in &ob.seasons {
+                ins.execute(params![l.season, l.uid, serde_json::to_string(l).unwrap()])?;
+            }
         }
         tx.execute("INSERT OR REPLACE INTO sim_state (id, season, day, state_json, saved_at) VALUES (1, ?1, ?2, ?3, ?4)", params![w.season, w.day, state, now_utc()])?;
         tx.execute(
@@ -258,7 +266,7 @@ impl Store {
         let (season, day, at) = row?;
         let names: Vec<String> = self
             .conn
-            .prepare("SELECT json_extract(c.value, '$.name') FROM sim_state, json_each(sim_state.state_json, '$.clubs') AS c WHERE sim_state.id = 1 AND json_extract(c.value, '$.controlled') = 1")
+            .prepare("SELECT json_extract(c.value, '$.name') FROM sim_state, json_each(sim_state.state_json, '$.clubs') AS c WHERE sim_state.id = 1 AND json_extract(c.value, '$.controlled') = 1 AND coalesce(json_extract(c.value, '$.kind'), 0) <> 1")
             .ok()
             .and_then(|mut st| st.query_map([], |r| r.get::<_, String>(0)).ok().map(|it| it.flatten().collect()))
             .unwrap_or_default();
@@ -276,9 +284,25 @@ impl Store {
     }
 
     pub fn transfers_page(&self, limit: i64) -> Result<Vec<TransferRow>> {
-        let mut st = self.conn.prepare("SELECT day, player_name, from_uid, to_uid, fee, kind FROM transfer_log ORDER BY id DESC LIMIT ?1")?;
+        self.transfers_where(None, limit)
+    }
+
+    /// Transferts et prêts d'un joueur, du plus récent au plus ancien.
+    pub fn transfers_of(&self, player_uid: &str) -> Result<Vec<TransferRow>> {
+        self.transfers_where(Some(player_uid), 200)
+    }
+
+    /// Lignes de carrière archivées d'un joueur (JSON), de la plus récente à la plus ancienne.
+    pub fn player_seasons(&self, player_uid: &str) -> Result<Vec<String>> {
+        let mut st = self.conn.prepare("SELECT json FROM player_season WHERE player_uid = ?1 ORDER BY season DESC")?;
+        let v = st.query_map(params![player_uid], |r| r.get(0))?.collect::<std::result::Result<_, _>>()?;
+        Ok(v)
+    }
+
+    fn transfers_where(&self, player_uid: Option<&str>, limit: i64) -> Result<Vec<TransferRow>> {
+        let mut st = self.conn.prepare("SELECT day, player_name, from_uid, to_uid, fee, kind, player_uid FROM transfer_log WHERE (?2 IS NULL OR player_uid = ?2) ORDER BY id DESC LIMIT ?1")?;
         let v = st
-            .query_map(params![limit], |r| {
+            .query_map(params![limit, player_uid], |r| {
                 let d: i64 = r.get(0)?;
                 Ok(TransferRow {
                     day: d,
@@ -288,6 +312,7 @@ impl Store {
                     to_uid: r.get(3)?,
                     fee: r.get(4)?,
                     kind: r.get(5)?,
+                    player_uid: r.get(6)?,
                 })
             })?
             .collect::<std::result::Result<_, _>>()?;

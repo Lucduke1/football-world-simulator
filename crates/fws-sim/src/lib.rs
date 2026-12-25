@@ -5,6 +5,13 @@
 //! barèmes financiers, formule du GEN, progression, retraites, probabilités du moteur de match.
 
 pub mod academy;
+pub mod cases;
+pub mod debts;
+pub mod foreign;
+pub mod history;
+pub mod intl;
+pub mod mandates;
+pub mod tactics;
 pub mod engine;
 pub mod awards;
 pub mod deals;

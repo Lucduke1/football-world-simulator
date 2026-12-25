@@ -53,7 +53,8 @@ pub fn add_to(clubs: &mut Vec<Club>, players: &mut Vec<Player>, year: i32) -> us
             capacity: c.capacity.unwrap_or(25_000 + (c.hi.saturating_sub(70) as u32) * 2_500),
             colors: c.colors.clone().unwrap_or_default(),
             reputation: c.hi.min(99),
-            balance: 0,
+            // Trésorerie provisoire des clubs étrangers, selon leur niveau.
+            balance: ((c.hi as i64 - 60).max(2) * (c.hi as i64 - 60).max(2) / 6 + 5) * 1_000_000_00,
             controlled: false,
             coach: Coach { name: format!("Entraîneur de {}", c.name), quality: (c.lo / 2 + c.hi / 2), provenance: Provenance::Generated },
             provenance: Provenance::Official,
@@ -66,6 +67,11 @@ pub fn add_to(clubs: &mut Vec<Club>, players: &mut Vec<Player>, year: i32) -> us
             academy: 50,
             lineups: vec![],
             active_lineup: 0,
+            kind: 0,
+            philosophy: String::new(),
+            tactics: vec![],
+            debts: vec![],
+            honours: vec![],
         });
     }
     let mut s = fws_rng::WorldSeed(2027).stream("world-base");

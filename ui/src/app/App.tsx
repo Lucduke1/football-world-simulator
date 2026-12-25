@@ -13,11 +13,14 @@ import { Icon } from "../components/icons";
 import { GameCtx } from "../features/game/nav";
 import * as G from "../features/game/Pages";
 import * as D from "../features/game/Deals";
+import * as V from "../features/game/V10";
 
 export function App() {
   const [page, setPage] = useState("accueil");
   const [param, setParam] = useState<string | undefined>();
-  const [role, setRole] = useState<Role>("president");
+  /** Responsabilité active : n° de mandat, « player » ou « observer ». */
+  const [active, setActiveS] = useState<string>(localStorage.getItem("fws.active") ?? "");
+  const [playerUid, setPlayerUid] = useState<string | null>(null);
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [status, setStatus] = useState<SimStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -28,14 +31,17 @@ export function App() {
   const [unread, setUnread] = useState(0);
   const [tick, setTick] = useState(0);
   const load = (k: string) => { try { return JSON.parse(localStorage.getItem(k) ?? "null"); } catch { return null; } };
-  const [activeClub, setActiveClubS] = useState<string | null>(load("fws.activeClub"));
   const [activePlayer, setActivePlayerS] = useState<{ uid: string; name: string; club_uid: string | null } | null>(load("fws.activePlayer"));
   const keep = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* stockage indisponible */ } };
-  const setActiveClub = (u: string) => { setActiveClubS(u); keep("fws.activeClub", u); };
   const setActivePlayer = (p: typeof activePlayer) => { setActivePlayerS(p); keep("fws.activePlayer", p); };
 
-  const roleRef = useRef<Role>("president");
-  roleRef.current = role;
+  const setActive = (a: string) => { setActiveS(a); try { localStorage.setItem("fws.active", a); } catch { /* stockage indisponible */ } };
+  const mandates = status?.mandates ?? [];
+  const mandate = active === "player" || active === "observer" ? null : mandates.find((m) => String(m.id) === active) ?? mandates[0] ?? null;
+  const role = (mandate?.role ?? (active === "player" ? "player" : "observer")) as Role;
+  const entity = mandate && mandate.kind !== "org" ? mandate.entity : null;
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const refresh = useCallback(async () => {
     if (!isTauri()) return;
     try {
@@ -43,12 +49,14 @@ export function App() {
       setInfo(i);
       const stt = i.world ? await sim.status() : null;
       setStatus(stt);
-      setUnread(stt?.started ? await sim.mailUnread(roleRef.current) : 0);
+      const a = activeRef.current;
+      const m = a === "player" || a === "observer" ? null : stt?.mandates.find((x) => String(x.id) === a) ?? stt?.mandates[0];
+      setUnread(m && stt?.started ? await sim.mailUnread(m.role, m.kind === "org" ? null : m.entity) : 0);
       setError(null);
       setTick((t) => t + 1);
     } catch (e) { setError(String(e)); }
   }, []);
-  useEffect(() => { void refresh(); }, [refresh, role]);
+  useEffect(() => { void refresh(); }, [refresh, active]);
 
   const go = (p: string, prm?: string) => { setPage(p); setParam(prm); setReport(null); };
   const advance = async (days: number, club: string | null = null) => {
@@ -63,10 +71,12 @@ export function App() {
   const current = PAGES.find((p) => p.id === page);
   const started = !!status?.started;
   const blocked = !!status?.pending.length;
-  const controlled = status?.controlled ?? [];
-  const club = controlled.find(([u]) => u === activeClub)?.[0] ?? controlled[0]?.[0] ?? null;
   const clubRole = role === "president" || role === "sporting_director" || role === "coach";
-  const nextClub = clubRole ? club : role === "player" ? activePlayer?.club_uid ?? null : null;
+  const club = clubRole ? entity : null;
+  const nextClub = entity ?? (role === "player" ? activePlayer?.club_uid ?? null : null);
+  // Activer un club : la première fonction tenue dans ce club.
+  const setActiveClub = (u: string) => { const m = mandates.find((x) => x.entity === u); if (m) setActive(String(m.id)); };
+  const hidden = new Set(role === "national_coach" ? ["transferts", "finances", "academie"] : role === "mfa" || role === "efl_manager" || role === "observer" || role === "player" ? ["formation", "academie"] : role === "coach" ? ["finances"] : []);
 
   const body = () => {
     switch (page) {
@@ -74,14 +84,17 @@ export function App() {
       case "calendrier": return <G.Calendar />;
       case "championnats": return <G.Leagues />;
       case "competitions": return <G.Competitions />;
-      case "formation": return <G.Formation club={role === "president" || role === "coach" ? club : null} />;
+      case "fonctions": return <V.Mandates />;
+      case "enquetes": return <V.Cases key={param} param={param} />;
+      case "selections": return <V.Selections nation={role === "national_coach" ? entity : null} />;
+      case "formation": return <G.Formation club={role === "president" || role === "coach" || role === "national_coach" ? entity : null} />;
       case "europe": return <G.Europe />;
       case "academie": return <G.Academy club={club} />;
       case "clubs": return <G.Clubs param={param} />;
       case "joueurs": return <G.Players param={param} />;
       case "entraineurs": return <G.Coaches />;
-      case "transferts": return <D.TransferMarket club={clubRole ? club : null} />;
-      case "messages": return <D.Mailbox club={clubRole ? club : null} />;
+      case "transferts": return <D.TransferMarket club={club} />;
+      case "messages": return <D.Mailbox club={entity} />;
       case "finances": return <G.Finances club={role === "president" ? club : null} />;
       case "actualites": return <G.NewsPage />;
       case "historique": return <G.History />;
@@ -97,19 +110,18 @@ export function App() {
 
   if (!entered) {
     return <Launcher info={info} role={role} refresh={refresh} onEnter={(o) => {
-      if (o?.role) setRole(o.role);
-      if (o?.club) setActiveClub(o.club);
+      if (o?.role) setActive(o.role === "player" || o.role === "observer" ? o.role : "");
       setPage(o?.page ?? "accueil"); setParam(undefined); setEntered(true);
     }} />;
   }
 
   return (
-    <GameCtx.Provider value={{ status, role, tick, go, openDeal: setDealId, unread, refresh, activeClub: club, setActiveClub, activePlayer, setActivePlayer }}>
+    <GameCtx.Provider value={{ status, role, tick, go, openDeal: setDealId, unread, refresh, activeClub: club, setActiveClub, activePlayer, setActivePlayer, mandate, setMandate: (id) => setActive(String(id)), openPlayer: setPlayerUid }}>
       <div className="shell">
         <aside className="sidebar" aria-label="Navigation principale">
           <div className="brand"><span className="logo">FWS</span>Miréva</div>
           <nav>
-            {PAGES.map((p) => (
+            {PAGES.filter((p) => !hidden.has(p.id)).map((p) => (
               <button key={p.id} className={"nav-item" + (p.id === page ? " active" : "")} onClick={() => go(p.id)} aria-current={p.id === page ? "page" : undefined}>
                 <span className="nav-icon"><Icon name={p.id} /></span><span>{p.label}</span>{p.id === "messages" && unread > 0 && <span className="tag" style={{ marginLeft: "auto" }}>{unread}</span>}
               </button>
@@ -124,10 +136,12 @@ export function App() {
               {world ? <><strong>{world.name}</strong><span className={"tag tag-" + world.provenance}>{fr.provenance[world.provenance]}</span></> : <span className="muted">Aucun monde ouvert</span>}
             </div>
             {(started || world) && <div className="topbar-date">{started ? formatDate(status!.date) : formatDate(world!.current_date)}</div>}
-            <label className="topbar-role"><span className="muted">Rôle</span>
-              <select value={role} onChange={(e) => setRole(e.target.value as Role)}>{(Object.keys(fr.roles) as Role[]).map((r) => <option key={r} value={r}>{fr.roles[r]}</option>)}</select>
-            </label>
-            {started && clubRole && controlled.length > 0 && <select className="pill" value={club ?? ""} onChange={(e) => setActiveClub(e.target.value)} title="Club actif">{controlled.map(([u, n]) => <option key={u} value={u}>{n}</option>)}</select>}
+            <label className="topbar-role"><span className="muted">Entité active</span>
+              <select value={mandate ? String(mandate.id) : active} onChange={(e) => setActive(e.target.value)} title="Changer de club, de sélection ou d'organisation">
+                {([["Clubs", "club"], ["Sélections", "nation"], ["Organisations", "org"]] as const).map(([l, k]) => mandates.some((m) => m.kind === k) && <optgroup key={k} label={l}>{mandates.filter((m) => m.kind === k).map((m) => <option key={m.id} value={String(m.id)}>{m.name} · {m.role_name}{m.unread ? ` (${m.unread})` : ""}</option>)}</optgroup>)}
+                <optgroup label="Autres vues"><option value="player">{fr.roles.player}</option><option value="observer">{fr.roles.observer}</option></optgroup>
+              </select></label>
+            {started && mandates.length > 1 && <button className="pill" title="Voir toutes mes fonctions" onClick={() => go("fonctions")}>{mandates.length} fonctions</button>}
             {started && role === "player" && (activePlayer ? <span className="pill" title="Joueur incarné">{activePlayer.name}</span> : <button className="link" onClick={() => go("joueurs")}>Choisir un joueur à incarner</button>)}
             <div className="time">
               {busy ? <button className="btn" onClick={() => void sim.cancel()}>Interrompre</button> : <>
@@ -147,6 +161,7 @@ export function App() {
           <main className="content"><div className="grid">{body()}</div></main>
         </div>
       </div>
+      {playerUid && <V.PlayerWindow uid={playerUid} onClose={() => setPlayerUid(null)} manage={(d, reload) => <G.PlayerManage d={d} reload={reload} />} />}
       {dealId !== null && <D.DealModal id={dealId} onClose={() => { setDealId(null); void refresh(); }} />}
     </GameCtx.Provider>
   );

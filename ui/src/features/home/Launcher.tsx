@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { api, isTauri, type AppInfo, type WorldFile } from "../../ipc/api";
 import { sim, type ClubRow } from "../../ipc/sim";
-import { fr, type Role } from "../../i18n/fr";
+import { type Role } from "../../i18n/fr";
 import { ImportPage } from "../import/ImportPage";
+import { MandatePicker } from "../game/V10";
 
 type Panel = "menu" | "new" | "continue" | "base" | "options" | "pick";
-const CLUB_ROLES: Role[] = ["president", "sporting_director", "coach"];
 
 interface Props { info: AppInfo | null; role: Role; onEnter: (opts?: { role?: Role; club?: string | null; page?: string }) => void; refresh: () => Promise<void> }
 
@@ -16,10 +16,9 @@ export function Launcher({ info, role, onEnter, refresh }: Props) {
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("Ma carrière");
   const [seed, setSeed] = useState("2027");
-  const [pickRole, setPickRole] = useState<Role>("president");
+  const [list, setList] = useState<[string, string][]>([]);
+  const [nations, setNations] = useState<[string, string][]>([]);
   const [clubs, setClubs] = useState<ClubRow[]>([]);
-  const [q, setQ] = useState("");
-  const [chosen, setChosen] = useState<string | null>(null);
 
   const load = async () => { if (isTauri()) setFiles(await api.listWorlds()); };
   useEffect(() => { void load().catch((e) => setMsg({ ok: false, text: String(e) })); }, [panel]);
@@ -32,20 +31,16 @@ export function Launcher({ info, role, onEnter, refresh }: Props) {
     await api.createWorld(name.trim(), seedNum);
     await sim.start();
     await refresh();
-    setClubs(await sim.clubs(""));
-    setPanel("pick");
+    await preparePick();
   });
 
+  const preparePick = async () => { setClubs(await sim.clubs("")); setNations((await sim.mandates()).nations); setList([]); setPanel("pick"); };
   const loadClubs = async () => { setClubs(await sim.clubs("")); };
 
   const finishPick = () => run(async () => {
-    if (CLUB_ROLES.includes(pickRole) && chosen) {
-      await sim.setControl(chosen, true);
-      const st = await sim.status();
-      for (const [u] of st.controlled) if (u !== chosen) { try { await sim.setControl(u, false); } catch { /* garder au moins un club */ } }
-    }
+    if (list.length) await sim.mandatesSet(list);
     await refresh();
-    onEnter({ role: pickRole, club: CLUB_ROLES.includes(pickRole) ? chosen : null });
+    onEnter({ role: list.length ? (list[0][0] as Role) : "observer" });
   });
 
   const resume = (f: WorldFile) => run(async () => {
@@ -69,7 +64,6 @@ export function Launcher({ info, role, onEnter, refresh }: Props) {
     </button>
   );
   const back = <button className="btn" onClick={() => { setPanel("menu"); setMsg(null); }}>← Menu principal</button>;
-  const shown = clubs.filter((c) => !q || c.name.toLowerCase().includes(q.toLowerCase()) || c.city.toLowerCase().includes(q.toLowerCase())).slice(0, 80);
   const msgEl = msg && <p className={msg.ok ? "ok" : "error"} role="status">{msg.text}</p>;
 
   return (
@@ -96,29 +90,24 @@ export function Launcher({ info, role, onEnter, refresh }: Props) {
         {panel === "new" && (
           <section className="card">
             <div className="row-between"><h2>Nouvelle partie</h2>{back}</div>
-            <p className="muted">La base préchargée contient la pyramide de Miréva (512 clubs, divisions 1 à 9), la base mondiale (59 clubs étrangers) et les centres de formation. Les données non fournies sont générées et marquées comme telles.</p>
+            <p className="muted">La base préchargée contient la pyramide de Miréva (512 clubs, divisions 1 à 9), la base mondiale (59 clubs étrangers, 52 clubs européens fictifs, 80 sélections) et les centres de formation. Les données non fournies sont générées et marquées comme telles.</p>
             <div className="form" style={{ flexWrap: "wrap" }}>
               <label className="field"><span>Nom de la partie</span><input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></label>
               <label className="field"><span>Graine (aléatoire reproductible)</span><input value={seed} inputMode="numeric" onChange={(e) => setSeed(e.target.value)} /></label>
-              <label className="field"><span>Rôle</span><select value={pickRole} onChange={(e) => setPickRole(e.target.value as Role)}>{(Object.keys(fr.roles) as Role[]).map((r) => <option key={r} value={r}>{fr.roles[r]}</option>)}</select></label>
             </div>
             <p className="muted">Une partie est un fichier distinct de la base : en créer une nouvelle n'écrase jamais une ancienne carrière (un nom déjà pris est refusé).</p>
             {msgEl}
-            <button className="btn primary" disabled={!isTauri() || busy || !valid} onClick={() => void startNew()}>{busy ? "Création en cours…" : "Créer et choisir mon club"}</button>
+            <button className="btn primary" disabled={!isTauri() || busy || !valid} onClick={() => void startNew()}>{busy ? "Création en cours…" : "Créer et choisir mes responsabilités"}</button>
           </section>
         )}
 
         {panel === "pick" && (
           <section className="card">
-            <h2>{CLUB_ROLES.includes(pickRole) ? "Choisissez votre club" : "Prêt"}</h2>
-            {CLUB_ROLES.includes(pickRole) ? <>
-              <input placeholder="Rechercher un club ou une ville" value={q} onChange={(e) => setQ(e.target.value)} />
-              <div style={{ maxHeight: 360, overflow: "auto", display: "grid", gap: 4, margin: "10px 0" }}>
-                {shown.map((c) => <button key={c.uid} className="btn" style={{ textAlign: "left", borderColor: chosen === c.uid ? "var(--accent-2)" : undefined }} onClick={() => setChosen(c.uid)}>{c.name} <span className="muted">— {c.division} {c.group} · {c.city}</span></button>)}
-              </div>
-            </> : <p>Le rôle <strong>{fr.roles[pickRole]}</strong> ne gère pas de club : vous pourrez parcourir tout l'univers.</p>}
+            <h2>Choisissez vos responsabilités</h2>
+            <MandatePicker clubs={clubs} nations={nations} list={list} onChange={setList} />
+            <p className="muted">Vous pourrez en ajouter ou en quitter en cours de carrière. Sans la fonction de Directeur de la MFA, l'institution décide seule des montées et descentes.</p>
             {msgEl}
-            <button className="btn primary" disabled={busy || (CLUB_ROLES.includes(pickRole) && !chosen)} onClick={() => void finishPick()}>Commencer la partie</button>
+            <button className="btn primary" disabled={busy || !list.length} onClick={() => void finishPick()}>Commencer la partie</button> <button className="btn" disabled={busy} onClick={() => void finishPick()} hidden={list.length > 0}>Commencer en simple observateur</button>
           </section>
         )}
 
@@ -152,7 +141,7 @@ export function Launcher({ info, role, onEnter, refresh }: Props) {
             <div className="row-between">{back}</div>
             <p className="muted">Importez un fichier Excel/CSV/JSON : l'aperçu, la compatibilité et les erreurs s'affichent avant toute création. Le résultat est une <strong>nouvelle</strong> partie ; vos carrières existantes ne sont jamais modifiées.</p>
             <ImportPage world={info?.world ?? null} role={role} onChange={async () => { await refresh(); await loadClubs().catch(() => {}); }} />
-            {info?.world && <section className="card"><div className="row-between"><span>Partie créée : <strong>{info.world.name}</strong></span><button className="btn primary" disabled={busy} onClick={() => void run(async () => { await sim.start(); await refresh(); setClubs(await sim.clubs("")); setPanel("pick"); })}>Démarrer une partie avec cette base</button></div>{msgEl}</section>}
+            {info?.world && <section className="card"><div className="row-between"><span>Partie créée : <strong>{info.world.name}</strong></span><button className="btn primary" disabled={busy} onClick={() => void run(async () => { await sim.start(); await refresh(); await preparePick(); })}>Démarrer une partie avec cette base</button></div>{msgEl}</section>}
           </>
         )}
 

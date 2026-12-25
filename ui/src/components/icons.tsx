@@ -14,6 +14,8 @@ const P: Record<string, string> = {
   mfa: "M12 3v18M5 7h14M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0zM8 21h8",
   editeurs: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
   selections: "M5 21V4M5 4h11l-2 4 2 4H5",
+  fonctions: "M4 8h16v12H4zM9 8V5h6v3M4 13h16M12 12v3",
+  enquetes: "M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM15 15l6 6M7 10h6M10 7v6",
   messages: "M3 6h18v12H3zM3 7l9 7 9-7",
   formation: "M3 5h18v14H3zM12 5v14M3 12h4M17 12h4M9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0",
   europe: "M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.3 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z",

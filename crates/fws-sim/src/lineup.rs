@@ -1,22 +1,13 @@
 //! Compositions tactiques (V0.9) : onze placé poste par poste, remplaçants, capitaine, tireurs.
 //! Les compositions d'un club contrôlé sont enregistrées dans la sauvegarde ; l'IA garde le choix automatique.
 
-use crate::engine;
 use crate::model::*;
 use crate::world::World;
 use fws_core::WorldDay;
 
 /// Postes des onze (gardien en premier) pour un dispositif.
 pub fn formation_slots(f: &str) -> Vec<Pos> {
-    use Pos::*;
-    match f {
-        "4-3-3" => vec![G, DG, DC, DC, DD, MC, MDC, MC, AG, BU, AD],
-        "4-2-3-1" => vec![G, DG, DC, DC, DD, MDC, MDC, AG, MOC, AD, BU],
-        "3-5-2" => vec![G, DC, DC, DC, AG, MC, MDC, MC, AD, BU, BU],
-        "5-3-2" => vec![G, DG, DC, DC, DC, DD, MC, MDC, MC, BU, BU],
-        "4-5-1" => vec![G, DG, DC, DC, DD, AG, MC, MDC, MC, AD, BU],
-        _ => vec![G, DG, DC, DC, DD, AG, MC, MC, AD, BU, BU],
-    }
+    crate::tactics::get(f).slots.iter().map(|s| s.pos).collect()
 }
 
 pub struct Resolved {
@@ -27,6 +18,7 @@ pub struct Resolved {
     pub penalty: Option<PlayerIdx>,
     pub free_kick: Option<PlayerIdx>,
     pub corner: Option<PlayerIdx>,
+    pub formation: String,
 }
 
 impl World {
@@ -57,8 +49,8 @@ impl World {
                             .copied()
                             .filter(|q| self.available(*q, day) && !xi.contains(q) && (*slot == Pos::G) == (self.players[*q].pos == Pos::G))
                             .max_by(|a, b| {
-                                let ka = self.players[*a].pos.fit(*slot) * self.players[*a].gen() as f64;
-                                let kb = self.players[*b].pos.fit(*slot) * self.players[*b].gen() as f64;
+                                let ka = self.players[*a].fit(*slot) * self.players[*a].gen() as f64;
+                                let kb = self.players[*b].fit(*slot) * self.players[*b].gen() as f64;
                                 ka.partial_cmp(&kb).unwrap().then(self.players[*b].uid.cmp(&self.players[*a].uid))
                             })
                     });
@@ -88,6 +80,7 @@ impl World {
                         penalty: keep(&l.penalties),
                         free_kick: keep(&l.free_kicks),
                         corner: keep(&l.corners),
+                        formation: l.formation.clone(),
                         xi,
                         slots,
                         bench,
@@ -95,35 +88,17 @@ impl World {
                 }
             }
         }
-        let (xi, bench) = engine::pick_lineup(&squad, &self.players, day, &club.formation);
-        Resolved { xi, slots: vec![], bench, captain: None, penalty: None, free_kick: None, corner: None }
+        let (xi, slots, bench) = crate::tactics::best_xi(&squad, &self.players, day, &club.formation);
+        Resolved { xi, slots, bench, captain: None, penalty: None, free_kick: None, corner: None, formation: club.formation.clone() }
     }
 
     /// Proposition automatique : le meilleur onze placé poste par poste.
     pub fn auto_lineup(&self, c: ClubIdx, formation: &str) -> Lineup {
         let squad = self.squad(c);
         let day = self.day;
-        let slots = formation_slots(formation);
-        let mut used: Vec<PlayerIdx> = vec![];
-        let mut xi: Vec<(String, Pos)> = vec![];
-        for slot in &slots {
-            let best = squad
-                .iter()
-                .copied()
-                .filter(|p| self.available(*p, day) && !used.contains(p) && (*slot == Pos::G) == (self.players[*p].pos == Pos::G))
-                .max_by(|a, b| {
-                    let ka = self.players[*a].pos.fit(*slot) * self.players[*a].gen() as f64;
-                    let kb = self.players[*b].pos.fit(*slot) * self.players[*b].gen() as f64;
-                    ka.partial_cmp(&kb).unwrap().then(self.players[*b].uid.cmp(&self.players[*a].uid))
-                });
-            if let Some(p) = best {
-                used.push(p);
-                xi.push((self.players[p].uid.clone(), *slot));
-            }
-        }
-        let mut rest: Vec<PlayerIdx> = squad.iter().copied().filter(|p| self.available(*p, day) && !used.contains(p)).collect();
-        rest.sort_by_key(|&p| (std::cmp::Reverse(self.players[p].gen()), self.players[p].uid.clone()));
-        let bench = rest.iter().take(9).map(|&p| self.players[p].uid.clone()).collect();
+        let (best, slots, sub) = crate::tactics::best_xi(&squad, &self.players, day, formation);
+        let xi: Vec<(String, Pos)> = best.iter().zip(&slots).map(|(&p, &s)| (self.players[p].uid.clone(), s)).collect();
+        let bench = sub.iter().take(9).map(|&p| self.players[p].uid.clone()).collect();
         let taker = |f: &dyn Fn(&Player) -> i32| xi.iter().filter_map(|(u, _)| self.players.iter().find(|p| &p.uid == u)).max_by_key(|p| (f(p), std::cmp::Reverse(p.uid.clone()))).map(|p| p.uid.clone());
         Lineup {
             name: "Composition auto".into(),
@@ -142,7 +117,7 @@ impl World {
         if !self.clubs[c].controlled {
             return Err("composition réservée à vos clubs".into());
         }
-        if !FORMATIONS.contains(&l.formation.as_str()) {
+        if crate::tactics::canonical(&l.formation).is_none() {
             return Err("dispositif inconnu".into());
         }
         if l.xi.len() != 11 {

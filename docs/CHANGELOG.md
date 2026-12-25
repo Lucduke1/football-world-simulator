@@ -1,5 +1,18 @@
 # Journal des versions
 
+## 0.10.0 — 2026-12-25 — multi-gestion, sélections, enquêtes, dettes
+- Multi-gestion : plusieurs fonctions sur plusieurs entités (clubs, sélections, MFA) ; droits vérifiés par le moteur ; sélecteur d'entité active.
+- « Ballon d'Or de Miréva » retiré (cérémonie, palmarès, messages, actualités, parties existantes comprises).
+- Dossiers d'enquête : pièces à consulter, analyse automatique qui avertit sans décider, actes d'instruction, décisions et conséquences.
+- Compétitions de sélections : qualifications, Euro, Ligue des Nations, Coupe du Monde, Copa América, CAN, amicaux ; rôle de sélectionneur.
+- Dettes des clubs : créanciers, échéances, intérêts, retards, remboursement anticipé.
+- Montants à l'euro : affichage et opérations enregistrées, sans centimes.
+- Coupes d'Europe à 36 clubs chacune ; 52 clubs fictifs de 26 pays.
+- Coupe de Miréva tour par tour avec tableau ; SuperCoupe en fin de saison.
+- 20 dispositifs avec coordonnées, rôles et effets ; dispositif de l'IA selon entraîneur, philosophie et effectif.
+- 17 profils de joueurs ; effectifs rééquilibrés ; postes secondaires.
+- Historique de carrière par saison (schéma v5, table player_season) et fenêtre joueur accessible depuis tous les écrans.
+
 
 ## 0.4.0 — monde jouable (livraison globale)
 - Simulation complète : 512 clubs (128 officiels importés + 384 générés, marqués), effectifs complétés à 25 par des joueurs générés marqués « GENP- ».

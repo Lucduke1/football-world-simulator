@@ -18,7 +18,8 @@ impl World {
     }
 
     fn youth_player(&mut self, c: ClubIdx, age: i32, uid: String, rng: &mut Stream) -> Player {
-        let pos = Pos::ALL[rng.below(10) as usize];
+        // Répartition réaliste : autant de milieux et d'ailiers que d'avants-centres est rare dans un vrai centre.
+        let pos = crate::foreign::BALANCED[rng.below(25) as usize];
         let (target, pot) = self.youth_target(c, age, rng);
         let mut p = generate::generated_player(rng, uid, pos, 30, self.season, Some(c), false);
         p.birth = (self.season - age, 1 + rng.below(12) as u8, 1 + rng.below(28) as u8);
@@ -27,7 +28,7 @@ impl World {
         p.team = if age >= 17 { 19 } else { 17 };
         p.wage = 0;
         p.contract_end_year = self.season + (20 - age).max(1);
-        p
+        self.with_profile(p)
     }
 
     /// Création des centres (10 U19 de 17 à 19 ans, 10 U17 de 14 à 16 ans) pour les clubs de Miréva.

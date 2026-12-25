@@ -17,6 +17,8 @@ pub struct Side<'a> {
     pub penalty_taker: Option<PlayerIdx>,
     pub fk_taker: Option<PlayerIdx>,
     pub corner_taker: Option<PlayerIdx>,
+    /// Influence du dispositif : attaque, milieu, défense.
+    pub mods: (f64, f64, f64),
 }
 
 impl Side<'_> {
@@ -48,7 +50,7 @@ fn strength(side: &Side) -> Strength {
         .map(|(i, &p)| {
             let pl = &side.players[p];
             let slot = side.slot(i);
-            (pl, slot, pl.pos.fit(slot))
+            (pl, slot, pl.fit(slot))
         })
         .collect();
     let avg = |f: &dyn Fn(&Player) -> f64, filter: &dyn Fn(Pos) -> bool| {
@@ -64,15 +66,15 @@ fn strength(side: &Side) -> Strength {
     let lead = if side.captain.is_some_and(|c| side.lineup.contains(&c)) { 1.005 } else { 1.0 };
     let m = coach * home * lead;
     Strength {
-        attack: m * avg(
+        attack: m * side.mods.0 * avg(
             &|p| 0.35 * eff(p, 1) + 0.25 * eff(p, 3) + 0.2 * eff(p, 0) + 0.2 * eff(p, 2),
             &|s| s.line() >= 2,
         ),
-        mid: m * avg(
+        mid: m * side.mods.1 * avg(
             &|p| 0.5 * eff(p, 2) + 0.25 * eff(p, 3) + 0.25 * eff(p, 5),
             &|s| s.line() == 2 || s.line() == 1,
         ),
-        defense: m * avg(
+        defense: m * side.mods.2 * avg(
             &|p| 0.6 * eff(p, 4) + 0.25 * eff(p, 5) + 0.15 * eff(p, 0),
             &|s| s.line() <= 2 && s != Pos::G,
         ),
@@ -126,6 +128,15 @@ pub fn play(
         1.0
     };
     let (sh, sa) = (strength(home), strength(away));
+    // Poste réellement occupé : un ailier aligné en pointe tire davantage qu'un arrière.
+    let mut line_of: std::collections::BTreeMap<PlayerIdx, u8> = Default::default();
+    for s in [home, away] {
+        for (i, &p) in s.lineup.iter().enumerate() {
+            line_of.insert(p, s.slot(i).line());
+        }
+    }
+    let line = |p: PlayerIdx| line_of.get(&p).copied().unwrap_or(home.players[p].pos.line());
+    let play_of = |p: PlayerIdx| crate::tactics::profile(&home.players[p].profile).map(|x| x.play).unwrap_or((1.0, 1.0, 1.0));
     let mut on_h: Vec<PlayerIdx> = home.lineup.clone();
     let mut on_a: Vec<PlayerIdx> = away.lineup.clone();
     let mut bench_h = home.bench.clone();
@@ -179,7 +190,7 @@ pub fn play(
                     .iter()
                     .map(|&p| {
                         let pl = &home.players[p];
-                        let w = match pl.pos.line() {
+                        let w = play_of(p).0 * match line(p) {
                             3 => 4.0,
                             2 => 1.6,
                             1 => 0.35,
@@ -223,9 +234,9 @@ pub fn play(
                             .map(|&p| {
                                 (
                                     p,
-                                    home.players[p].attrs[2] as f64
+                                    play_of(p).1 * home.players[p].attrs[2] as f64
                                         * if Some(p) == home_side_corner(home, away, h) { 1.4 } else { 1.0 }
-                                        * if home.players[p].pos.line() >= 2 {
+                                        * if line(p) >= 2 {
                                             2.0
                                         } else {
                                             0.5
@@ -322,7 +333,7 @@ pub fn play(
                 }
                 let pool: Vec<(PlayerIdx, f64)> = (if fouler_side_home { &*on_h } else { &*on_a })
                     .iter()
-                    .map(|&p| (p, 1.0 + home.players[p].attrs[4] as f64 / 50.0))
+                    .map(|&p| (p, play_of(p).2 * (1.0 + home.players[p].attrs[4] as f64 / 50.0)))
                     .collect();
                 if rng.next_unit() < 0.17 {
                     if let Some(p) = weighted(rng, &pool) {
@@ -546,47 +557,6 @@ pub fn pick_lineup(
     day: i64,
     formation: &str,
 ) -> (Vec<PlayerIdx>, Vec<PlayerIdx>) {
-    let mut avail: Vec<PlayerIdx> = squad
-        .iter()
-        .copied()
-        .filter(|&p| {
-            players[p].injured_until <= day && players[p].suspended == 0 && !players[p].retired
-        })
-        .collect();
-    avail.sort_by_key(|&p| {
-        (
-            std::cmp::Reverse(players[p].gen() as i32 - players[p].fatigue as i32 / 10),
-            players[p].uid.clone(),
-        )
-    });
-    let [d, m, a] = crate::model::formation_lines(formation);
-    let need = [(0u8, 1usize), (1, d), (2, m), (3, a)];
-    let mut xi = vec![];
-    for (line, n) in need {
-        let mut c = 0;
-        for &p in &avail {
-            if c == n {
-                break;
-            }
-            if players[p].pos.line() == line && !xi.contains(&p) {
-                xi.push(p);
-                c += 1;
-            }
-        }
-    }
-    for &p in &avail {
-        if xi.len() >= 11 {
-            break;
-        }
-        if !xi.contains(&p) && players[p].pos != Pos::G {
-            xi.push(p);
-        }
-    }
-    let bench: Vec<PlayerIdx> = avail
-        .iter()
-        .copied()
-        .filter(|p| !xi.contains(p))
-        .take(9)
-        .collect();
+    let (xi, _, bench) = crate::tactics::best_xi(squad, players, day, formation);
     (xi, bench)
 }

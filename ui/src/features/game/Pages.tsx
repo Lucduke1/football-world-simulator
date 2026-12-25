@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
-import { FORMATIONS, sim, ATTR_LABELS, type ClubRow, type FixtureOut, type MatchDetail, type PlayerOut, type SimStatus } from "../../ipc/sim";
+import { useEffect, useState } from "react";
+import { sim, ATTR_LABELS, type ClubRow, type FixtureOut, type MatchDetail, type PlayerOut, type SimStatus } from "../../ipc/sim";
 import { Card, Gen, Msg, Pager, Table, useLoad } from "../../components/ui";
 import { useGame } from "./nav";
 import { AwardsList } from "./Deals";
+import { Cup, ClubEleven, Debts, EuroExtra, Pitch, PlayerLink, eur } from "./V10";
 
 export const NotStarted = () => {
   const { go } = useGame();
@@ -117,14 +118,11 @@ export function Competitions() {
   const { status, tick } = useGame();
   const rows = useLoad(() => (status?.started ? sim.fixtures(0, 99999, null, 5000) : Promise.resolve([])), [tick, status?.date]);
   if (!status?.started) return <NotStarted />;
-  const cup = (rows.data ?? []).filter((f) => f.competition.startsWith("Coupe"));
   const po = (rows.data ?? []).filter((f) => f.competition.startsWith("Barrage"));
-  const latest = cup.filter((f) => f.score).slice(-40);
   return (
     <>
-      <Card wide title="Coupe de Miréva — 512 clubs, 8 tours aller-retour et finale"><p className="muted">{cup.length} match(s) programmé(s) cette saison, {cup.filter((f) => f.score).length} joué(s).</p><MatchList rows={latest.length ? latest : cup.slice(0, 40)} /></Card>
+      <Cup />
       <Card wide title="Barrages de montée"><MatchList rows={po} /></Card>
-      <Card wide title="Compétitions européennes, internationales et de jeunes"><p className="muted">Non simulées dans cette version : les pays étrangers et leurs clubs restent à fournir (§16).</p></Card>
     </>
   );
 }
@@ -141,6 +139,7 @@ export function Match({ param }: { param?: string }) {
   if (!d) return null;
   const r = d.result;
   const name = (p: number | null) => (p == null ? "" : d.names[String(p)] ?? "?");
+  const uidOf = (p: number | null) => (p == null ? null : d.uids[String(p)]);
   const shown = r.events.filter((e) => e.minute <= t);
   const score = [shown.filter((e) => e.kind === "goal" && e.home_side).length, shown.filter((e) => e.kind === "goal" && !e.home_side).length];
   const cur = shown[shown.length - 1];
@@ -164,7 +163,7 @@ export function Match({ param }: { param?: string }) {
           <button className="btn" onClick={() => setSpeed(8)}>Accélérer</button>
           <button className="btn" onClick={() => { setSpeed(0); setT(121); }}>Fin du match</button>
         </div>
-        {cur && <p><strong>{cur.minute}′ {label[cur.kind] ?? cur.kind}</strong> — {name(cur.player)}{cur.other != null && cur.kind === "goal" ? ` (passe de ${name(cur.other)})` : ""}{cur.kind === "sub" ? ` remplace ${name(cur.other)}` : ""}</p>}
+        {cur && <p><strong>{cur.minute}′ {label[cur.kind] ?? cur.kind}</strong> — <PlayerLink uid={uidOf(cur.player)}>{name(cur.player)}</PlayerLink>{cur.other != null && cur.kind === "goal" ? ` (passe de ${name(cur.other)})` : ""}{cur.kind === "sub" ? ` remplace ${name(cur.other)}` : ""}</p>}
       </Card>
       <Card title="Statistiques">
         <Table rows={[
@@ -173,7 +172,7 @@ export function Match({ param }: { param?: string }) {
         ] as [string, any, any][]} cols={[{ head: "", cell: (x) => x[0] }, { head: "Domicile", cell: (x) => x[1] }, { head: "Extérieur", cell: (x) => x[2] }]} />
       </Card>
       <Card title="Commentaires">
-        <div className="feed">{shown.filter((e) => e.kind !== "miss").slice().reverse().map((e, i) => <div key={i}><span className="mono">{e.minute}′</span> {e.home_side ? "🏠" : "✈"} {label[e.kind] ?? e.kind} — {name(e.player)}{e.kind === "goal" && e.other != null ? ` (${name(e.other)})` : ""}</div>)}</div>
+        <div className="feed">{shown.filter((e) => e.kind !== "miss").slice().reverse().map((e, i) => <div key={i}><span className="mono">{e.minute}′</span> {e.home_side ? "🏠" : "✈"} {label[e.kind] ?? e.kind} — <PlayerLink uid={uidOf(e.player)}>{name(e.player)}</PlayerLink>{e.kind === "goal" && e.other != null ? ` (${name(e.other)})` : ""}</div>)}</div>
       </Card>
     </>
   );
@@ -181,13 +180,12 @@ export function Match({ param }: { param?: string }) {
 
 // ---------- Joueurs ----------
 export function Players({ param }: { param?: string }) {
-  const { status, tick, role, go } = useGame();
+  const { status, tick, openPlayer } = useGame();
   const [q, setQ] = useState(param ?? "");
   const [pos, setPos] = useState("");
   const [sort, setSort] = useState("gen");
   const [free, setFree] = useState(false);
   const [offset, setOffset] = useState(0);
-  const [sel, setSel] = useState<PlayerOut | null>(null);
   const page = useLoad(() => (status?.started ? sim.players(q, pos || null, sort, offset, 50, free) : Promise.resolve({ total: 0, items: [] })), [q, pos, sort, offset, free, tick, status?.date]);
   if (!status?.started) return <NotStarted />;
   return (
@@ -199,88 +197,57 @@ export function Players({ param }: { param?: string }) {
           <select value={sort} onChange={(e) => setSort(e.target.value)}><option value="gen">GEN</option><option value="potential">Potentiel</option><option value="goals">Buts</option><option value="age">Âge</option></select>
           <label className="check"><input type="checkbox" checked={free} onChange={(e) => setFree(e.target.checked)} /> Libres</label>
         </div>}>
-        <Table rows={page.data?.items ?? []} onRow={setSel} cols={[
+        <Table rows={page.data?.items ?? []} onRow={(p) => openPlayer(p.uid)} cols={[
           { head: "Nom", cell: (p) => <>{p.name}{p.generated && <span className="tag">généré</span>}{p.injured && <span className="tag tag-err">blessé</span>}</> },
-          { head: "Âge", cell: (p) => p.age }, { head: "Poste", cell: (p) => p.pos }, { head: "GEN", cell: (p) => <Gen v={p.gen} /> }, { head: "Pot.", cell: (p) => p.potential },
+          { head: "Âge", cell: (p) => p.age }, { head: "Poste", cell: (p) => p.pos }, { head: "Profil", cell: (p) => p.profile }, { head: "GEN", cell: (p) => <Gen v={p.gen} /> }, { head: "Pot.", cell: (p) => p.potential },
           { head: "Club", cell: (p) => p.club ?? <span className="muted">libre</span> }, { head: "Valeur", cell: (p) => p.value }, { head: "MJ", cell: (p) => p.apps }, { head: "Buts", cell: (p) => p.goals },
         ]} />
         <Pager offset={offset} limit={50} total={page.data?.total ?? 0} onChange={setOffset} />
       </Card>
-      {sel && <PlayerCard p={sel} role={role} controlled={status.controlled} onClub={(u) => go("clubs", u)} onChange={(p) => { setSel(p); page.reload(); }} />}
     </>
   );
 }
 
-export function PlayerCard({ p, role, controlled, onClub, onChange }: { p: PlayerOut; role: string; controlled: [string, string][]; onClub: (uid: string) => void; onChange: (p: PlayerOut) => void }) {
-  const [buyer, setBuyer] = useState(controlled[0]?.[0] ?? "");
+/** Actions permises sur un joueur selon vos fonctions (onglet « Gestion » de sa fiche). */
+export function PlayerManage({ d, reload }: { d: any; reload: () => void }) {
+  const p: PlayerOut = d.player;
+  const { role, mandate, status, setActivePlayer, openDeal, refresh } = useGame();
+  const buyers: [string, string][] = d.buyers;
+  const [buyer, setBuyer] = useState(buyers.find(([u]) => u === mandate?.entity)?.[0] ?? buyers[0]?.[0] ?? "");
   const [attrs, setAttrs] = useState<number[]>(p.attrs);
   const [pot, setPot] = useState(p.potential);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [years, setYears] = useState("3");
   const [wage, setWage] = useState("");
   useEffect(() => { setAttrs(p.attrs); setPot(p.potential); setMsg(null); }, [p.uid]);
-  const mineOwned = controlled.some(([u]) => u === p.club_uid);
-  const { setActivePlayer, openDeal } = useGame();
-  const act = async (f: () => Promise<any>, ok?: string) => { try { const r = await f(); setMsg({ ok: true, text: typeof r === "string" ? r : ok ?? "Fait." }); } catch (e) { setMsg({ ok: false, text: String(e) }); } };
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { ref.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [p.uid]);
+  const act = async (f: () => Promise<any>, ok?: string) => { try { const r = await f(); setMsg({ ok: true, text: typeof r === "string" ? r : ok ?? "Fait." }); reload(); await refresh(); } catch (e) { setMsg({ ok: false, text: String(e) }); } };
+  // Fonction exercée dans le club acheteur : c'est elle qui ouvre la négociation, même si une autre entité est active.
+  const buyRole = status?.mandates.find((m) => m.entity === buyer && (m.role === "president" || m.role === "sporting_director"))?.role ?? role;
+  const none = !d.manage && !buyers.length && role !== "efl_manager" && role !== "player" && !d.academy;
+  const pick = <select value={buyer} onChange={(e) => setBuyer(e.target.value)}>{buyers.map(([u, n]) => <option key={u} value={u}>{n}</option>)}</select>;
   return (
-    <Card wide>
-      <div className="hero" ref={ref} style={{ scrollMarginTop: 20 }}>
-        <div className={"hero-card " + (p.gen >= 75 ? "" : p.gen >= 65 ? "b" : "c")}><b>{p.gen}</b><span>{p.pos}</span></div>
-        <div>
-          <h1>{p.name}</h1>
-          <div className="sub">{p.age} ans · {p.nationality || "nationalité inconnue"} · {p.club ?? "libre"}</div>
-          <div className="chips"><span className="chip">Potentiel {p.potential}</span><span className="chip">Valeur {p.value}</span><span className="chip">Contrat {p.contract_end}</span>{p.injured && <span className="chip error">Blessé</span>}{p.suspended > 0 && <span className="chip error">Suspendu</span>}{p.generated && <span className="chip">Généré</span>}{p.edited && <span className="chip">Édité EFL</span>}</div>
-        </div>
-        {p.club_uid && <button className="btn" onClick={() => onClub(p.club_uid!)}>{p.club} ›</button>}
-      </div>
-      <div className="stat-row" style={{ marginBottom: 18 }}>
-        <div className="stat"><small>Matchs</small><b>{p.apps}</b></div><div className="stat"><small>Buts</small><b>{p.goals}</b></div><div className="stat"><small>Passes déc.</small><b>{p.assists}</b></div>
-        <div className="stat"><small>Note moy.</small><b>{p.rating.toFixed(1)}</b></div><div className="stat"><small>Forme</small><b>{p.form}</b></div><div className="stat"><small>Carrière</small><b>{p.career_goals} <span className="muted" style={{ fontSize: 13 }}>buts en {p.career_apps} matchs</span></b></div>
-      </div>
-      <div className="grid">
-        <dl className="facts">
-          <dt>Salaire</dt><dd>{p.wage} / semaine</dd><dt>Contrat</dt><dd>jusqu'en {p.contract_end}</dd>
-          <dt>Moral · fatigue</dt><dd>{p.morale} · {p.fatigue}</dd>
-          <dt>Provenance</dt><dd>{p.generated ? "générée (provisoire)" : "officielle"}</dd>
-        </dl>
-        <div>{ATTR_LABELS.map((l, i) => { const v = p.attrs[i]; const k = v >= 80 ? "a" : v >= 70 ? "b" : v >= 55 ? "c" : "d"; return <div key={l} className="attr"><span>{l}</span><div className="bar"><div style={{ width: `${v}%` }} /></div><span className={"mono v-" + k}>{v}</span></div>; })}</div>
-      </div>
-      {(role === "president" || role === "sporting_director") && !mineOwned && controlled.length > 0 && (
-        <div className="form">
-          <select value={buyer} onChange={(e) => setBuyer(e.target.value)}>{controlled.map(([u, n]) => <option key={u} value={u}>{n}</option>)}</select>
-          <button className="btn primary" onClick={() => act(async () => { const id = await sim.dealOpen(role, buyer, p.uid); openDeal(id); return "Négociation ouverte."; })}>Négocier ce joueur</button>
-        </div>
-      )}
-      {role === "president" && mineOwned && (
-        <div className="form">
-          <select value={buyer} onChange={(e) => setBuyer(e.target.value)}>{controlled.filter(([u]) => u !== p.club_uid).map(([u, n]) => <option key={u} value={u}>{n}</option>)}</select>
-          <button className="btn" onClick={() => act(() => sim.loan(p.uid, buyer), "Prêt enregistré jusqu'à la fin de saison.")}>Prêter à ce club</button>
-          <label>Années<input value={years} onChange={(e) => setYears(e.target.value.replace(/\D/g, ""))} /></label>
-          <label>Salaire hebdo (€)<input value={wage} onChange={(e) => setWage(e.target.value.replace(/\D/g, ""))} /></label>
-          <button className="btn" disabled={!wage || !years} onClick={() => act(async () => { const r = await sim.renew(p.uid, Number(years), Number(wage)); onChange(p); return r; })}>Prolonger</button>
-          <button className="btn" onClick={() => { if (confirm(`Libérer ${p.name} ? Indemnité : 26 semaines de salaire.`)) void act(async () => { const r = await sim.release(p.uid); onChange(p); return r; }); }}>Libérer</button>
-        </div>
-      )}
-      {role === "efl_manager" && (
-        <div className="form">
-          {ATTR_LABELS.map((l, i) => <label key={l}>{l}<input value={attrs[i]} onChange={(e) => { const v = [...attrs]; v[i] = Number(e.target.value.replace(/\D/g, "")) || 0; setAttrs(v); }} /></label>)}
-          <label>Potentiel<input value={pot} onChange={(e) => setPot(Number(e.target.value.replace(/\D/g, "")) || 0)} /></label>
-          <button className="btn primary" onClick={() => act(async () => { const np = await sim.eflEdit(role, p.uid, attrs, pot); onChange(np); return "Joueur modifié et journalisé."; })}>Enregistrer (EFL)</button>
-        </div>
-      )}
+    <>
+      {!d.manage && buyers.length > 0 && !p.retired && <><h3>Recruter</h3><div className="form">{pick}<button className="btn primary" onClick={() => void act(async () => { const id = await sim.dealOpen(buyRole, buyer, p.uid); openDeal(id); return "Négociation ouverte."; })}>Négocier ce joueur</button></div></>}
+      {d.manage && <><h3>Contrat</h3><div className="form">
+        <label>Années<input value={years} onChange={(e) => setYears(e.target.value.replace(/\D/g, ""))} /></label><label>Salaire hebdo (€)<input value={wage} onChange={(e) => setWage(e.target.value.replace(/\D/g, ""))} /></label>
+        <button className="btn" disabled={!wage || !years} onClick={() => void act(() => sim.renew(p.uid, Number(years), Number(wage)))}>Prolonger</button>
+        <button className="btn" onClick={() => { if (confirm(`Libérer ${p.name} ? Indemnité : 26 semaines de salaire.`)) void act(() => sim.release(p.uid)); }}>Libérer</button></div>
+        {buyers.length > 0 && <><h3>Prêt</h3><div className="form">{pick}<button className="btn" onClick={() => void act(() => sim.loan(p.uid, buyer), "Prêt enregistré jusqu'à la fin de saison.")}>Prêter à ce club</button></div></>}</>}
+      {d.academy && <div className="form"><button className="btn" onClick={() => void act(() => sim.academyPromote(p.uid))}>Promouvoir en équipe première</button></div>}
+      {role === "efl_manager" && <><h3>Éditeur EFL</h3><div className="form">
+        {ATTR_LABELS.map((l, i) => <label key={l}>{l}<input value={attrs[i]} onChange={(e) => { const v = [...attrs]; v[i] = Number(e.target.value.replace(/\D/g, "")) || 0; setAttrs(v); }} /></label>)}
+        <label>Potentiel<input value={pot} onChange={(e) => setPot(Number(e.target.value.replace(/\D/g, "")) || 0)} /></label>
+        <button className="btn primary" onClick={() => void act(async () => { await sim.eflEdit(role, p.uid, attrs, pot); return "Joueur modifié et journalisé."; })}>Enregistrer (EFL)</button></div></>}
       {role === "player" && <div className="form"><button className="btn primary" onClick={() => { setActivePlayer({ uid: p.uid, name: p.name, club_uid: p.club_uid }); setMsg({ ok: true, text: `Vous incarnez ${p.name}.` }); }}>Incarner ce joueur</button></div>}
-      {role !== "president" && role !== "sporting_director" && role !== "efl_manager" && role !== "player" && <p className="snap-meta">Négociations : rôles Président ou Directeur sportif ; édition : rôle EFL Manager.</p>}
-      <AwardsList kind="player" uid={p.uid} />
+      {none && <p className="muted">Aucune action possible avec vos fonctions actuelles. Les négociations demandent une fonction de Président ou de Directeur sportif, l'édition celle d'EFL Manager.</p>}
       <Msg m={msg} />
-    </Card>
+    </>
   );
 }
 
 // ---------- Clubs ----------
 export function Clubs({ param }: { param?: string }) {
-  const { status, tick, role, go, refresh, setActiveClub } = useGame();
+  const { status, tick, go, refresh, setActiveClub, openPlayer } = useGame();
   const [q, setQ] = useState("");
   const [uid, setUid] = useState<string | null>(param ?? null);
   useEffect(() => setUid(param ?? null), [param]);
@@ -288,8 +255,10 @@ export function Clubs({ param }: { param?: string }) {
   const det = useLoad(() => (status?.started && uid ? sim.club(uid) : Promise.resolve(null)), [uid, tick, status?.date]);
   const [amount, setAmount] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [sel, setSel] = useState<PlayerOut | null>(null);
+  const hon = useLoad(() => (status?.started && uid ? sim.clubHonours(uid) : Promise.resolve(null)), [uid, tick]);
   if (!status?.started) return <NotStarted />;
+  const pres = status.mandates.some((m) => m.entity === uid && m.role === "president");
+  const mineAny = status.mandates.some((m) => m.entity === uid);
   if (uid && det.data) {
     const d = det.data;
     return (
@@ -297,32 +266,32 @@ export function Clubs({ param }: { param?: string }) {
         <Card wide title={d.club.name} actions={<button className="btn" onClick={() => go("clubs")}>‹ Tous les clubs</button>}>
           <dl className="facts">
             <dt>Division</dt><dd>{d.club.division} · groupe {d.club.group}</dd><dt>Ville · stade</dt><dd>{d.club.city} · {d.stadium} ({d.capacity.toLocaleString("fr-FR")} places)</dd>
-            <dt>Couleurs</dt><dd>{d.colors}</dd><dt>Dispositif</dt><dd>{d.club.controlled && role === "president" ? <select value={d.formation} onChange={async (e) => { try { await sim.setFormation(d.club.uid, e.target.value); det.reload(); } catch (er) { setMsg({ ok: false, text: String(er) }); } }}>{FORMATIONS.map((f) => <option key={f}>{f}</option>)}</select> : d.formation}</dd><dt>Entraîneur</dt><dd>{d.coach} (qualité {d.coach_quality}, provisoire)</dd><dt>Réputation</dt><dd>{d.club.reputation}</dd>
+            <dt>Couleurs</dt><dd>{d.colors}</dd><dt>Dispositif</dt><dd>{d.formation}{hon.data?.style ? ` · ${hon.data.style}` : ""}</dd>{hon.data?.philosophy && <><dt>Philosophie</dt><dd>{hon.data.philosophy}</dd></>}<dt>Entraîneur</dt><dd>{d.coach} (qualité {d.coach_quality}, provisoire)</dd><dt>Réputation</dt><dd>{d.club.reputation}</dd>
             <dt>Solde</dt><dd className={d.club.balance_cents < 0 ? "error" : ""}>{d.club.balance}</dd>{d.points_penalty > 0 && <><dt>Sanction</dt><dd className="error">−{d.points_penalty} pts</dd></>}
-            <dt>Provenance</dt><dd>{d.club.generated ? "club généré (provisoire)" : "club officiel"}{d.club.controlled ? " · club présidé par vous" : ""}</dd>
+            <dt>Provenance</dt><dd>{d.club.generated ? "club généré (provisoire)" : "club officiel"}{d.club.controlled ? " · vous y exercez une fonction" : ""}</dd>
           </dl>
-          {role === "president" && <div className="form"><button className="btn" onClick={async () => { try { await sim.setControl(d.club.uid, !d.club.controlled); if (!d.club.controlled) setActiveClub(d.club.uid); await refresh(); det.reload(); } catch (e) { setMsg({ ok: false, text: String(e) }); } }}>{d.club.controlled ? "Céder le club" : "Prendre le contrôle de ce club"}</button>{d.club.controlled && <button className="btn" onClick={() => setActiveClub(d.club.uid)}>Club actif</button>}</div>}
-          {d.club.controlled && role === "president" && (
+          <div className="form">{mineAny ? <button className="btn" onClick={() => setActiveClub(d.club.uid)}>Activer ce club</button> : d.club.division && <button className="btn" onClick={async () => { try { await sim.setControl(d.club.uid, true); await refresh(); det.reload(); setMsg({ ok: true, text: "Vous présidez ce club." }); } catch (e) { setMsg({ ok: false, text: String(e) }); } }}>Prendre la présidence</button>}<button className="btn" onClick={() => go("fonctions")}>Gérer mes fonctions</button></div>
+          {pres && (
             <div className="form"><label>Injection du propriétaire (€)<input value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} /></label>
               <button className="btn" disabled={!amount} onClick={async () => { try { await sim.inject(d.club.uid, Number(amount)); setMsg({ ok: true, text: "Injection enregistrée au journal." }); det.reload(); } catch (e) { setMsg({ ok: false, text: String(e) }); } }}>Injecter</button></div>
           )}
           <Msg m={msg} />
         </Card>
-        <Card title={`Onze probable — ${d.formation}`}><Lineup squad={d.squad} formation={d.formation} onPick={setSel} /></Card>
+        <ClubEleven club={d.club.uid} />
         <Card title="En bref"><div className="stat-row">
           <div className="stat"><small>Effectif</small><b>{d.squad.length}</b></div><div className="stat"><small>GEN moyen</small><b>{d.club.avg_gen}</b></div>
           <div className="stat"><small>Blessés</small><b>{d.squad.filter((p) => p.injured).length}</b></div><div className="stat"><small>Réputation</small><b>{d.club.reputation}</b></div>
           <div className="stat"><small>Buts (saison)</small><b>{d.squad.reduce((a, p) => a + p.goals, 0)}</b></div><div className="stat"><small>Solde</small><b style={{ fontSize: 15 }} className={d.club.balance_cents < 0 ? "error" : "ok"}>{d.club.balance}</b></div>
         </div></Card>
         <Card wide title={`Effectif (${d.squad.length})`}>
-          <Table rows={d.squad} onRow={setSel} cols={[
+          <Table rows={d.squad} onRow={(p) => openPlayer(p.uid)} cols={[
             { head: "Poste", cell: (p) => p.pos }, { head: "Nom", cell: (p) => <>{p.name}{p.generated && <span className="tag">généré</span>}{p.injured && <span className="tag tag-err">blessé</span>}{p.suspended > 0 && <span className="tag tag-err">suspendu</span>}</> },
             { head: "Âge", cell: (p) => p.age }, { head: "GEN", cell: (p) => <Gen v={p.gen} /> }, { head: "Pot.", cell: (p) => p.potential }, { head: "MJ", cell: (p) => p.apps }, { head: "Buts", cell: (p) => p.goals }, { head: "Salaire", cell: (p) => p.wage }, { head: "Contrat", cell: (p) => p.contract_end },
           ]} />
         </Card>
-        {sel && <PlayerCard p={sel} role={role} controlled={status.controlled} onClub={(u) => setUid(u)} onChange={(p) => { setSel(p); det.reload(); }} />}
+        <Card title="Palmarès du club">{hon.data?.honours.length ? <ul>{hon.data.honours.slice().reverse().map((h: any, i: number) => <li key={i}>{h[0]}/{h[0] + 1} : {h[1]}</li>)}</ul> : <p className="muted">Aucun titre enregistré depuis la V0.10.</p>}</Card>
         <Card title="Finances (totaux)"><Table rows={d.totals} cols={[{ head: "Nature", cell: (t) => KIND[t[0]] ?? t[0] }, { head: "Total", cell: (t) => t[1], className: "right" }]} /></Card>
-        <Card title="Dernières opérations"><Table rows={d.ledger.slice(0, 20)} cols={[{ head: "Date", cell: (l) => l.date }, { head: "Libellé", cell: (l) => l.label }, { head: "Montant", cell: (l) => <span className={l.amount < 0 ? "error" : "ok"}>{(l.amount / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" })}</span>, className: "right" }]} /></Card>
+        <Card title="Dernières opérations"><Table rows={d.ledger.slice(0, 20)} cols={[{ head: "Date", cell: (l) => l.date }, { head: "Libellé", cell: (l) => l.label }, { head: "Montant", cell: (l) => <span className={l.amount < 0 ? "error" : "ok"}>{eur(l.amount)}</span>, className: "right" }]} /></Card>
         <AwardsList kind="club" uid={d.club.uid} />
       </>
     );
@@ -346,14 +315,13 @@ export function Transfers() {
     <Card wide title="Transferts et prêts" actions={<button className="btn" onClick={() => go("joueurs")}>Chercher un joueur</button>}>
       <p className="muted">Fenêtres provisoires : juillet–août et janvier. L'IA des clubs recrute à chaque lundi de fenêtre ; vos offres se font depuis la fiche d'un joueur (rôle Président).</p>
       <Table rows={rows.data ?? []} empty="Aucun transfert pour l'instant." cols={[
-        { head: "Date", cell: (r) => r[0].date }, { head: "Joueur", cell: (r) => r[0].player }, { head: "De", cell: (r) => r[1] }, { head: "Vers", cell: (r) => r[2] }, { head: "Type", cell: (r) => r[0].kind }, { head: "Montant", cell: (r) => r[3], className: "right" },
+        { head: "Date", cell: (r) => r[0].date }, { head: "Joueur", cell: (r) => <PlayerLink uid={r[0].player_uid}>{r[0].player}</PlayerLink> }, { head: "De", cell: (r) => r[1] }, { head: "Vers", cell: (r) => r[2] }, { head: "Type", cell: (r) => r[0].kind }, { head: "Montant", cell: (r) => r[3], className: "right" },
       ]} />
     </Card>
   );
 }
 
 // ---------- Finances ----------
-const eur = (cents: number) => (cents / 100).toLocaleString("fr-FR", { maximumFractionDigits: 0 }) + " €";
 
 function Spark({ pts }: { pts: number[] }) {
   if (pts.length < 2) return null;
@@ -391,12 +359,13 @@ function ClubFinances({ club }: { club: string }) {
 
 export function Finances({ club }: { club?: string | null }) {
   const { status, go } = useGame();
+  const [tab, setTab] = useState("compte");
   const list = useLoad(() => (status?.started ? sim.clubs("") : Promise.resolve([])), [status?.date]);
   if (!status?.started) return <NotStarted />;
   const rows = (list.data ?? []).slice().sort((a, b) => b.balance_cents - a.balance_cents);
   return (
     <>
-      {club ? <ClubFinances club={club} /> : <Card wide title="Finances de votre club"><p className="muted">Passez en rôle Président et choisissez un club contrôlé pour voir ses finances détaillées.</p></Card>}
+      {club ? <><div className="tabs">{[["compte", "Comptes"], ["dettes", "Dettes"]].map(([k, l]) => <button key={k} className={"tab" + (tab === k ? " active" : "")} onClick={() => setTab(k)}>{l}</button>)}</div>{tab === "dettes" ? <Debts club={club} /> : <ClubFinances club={club} />}</> : <Card wide title="Finances de votre club"><p className="muted">Activez une fonction de Président dans la barre du haut pour voir les comptes et les dettes de ce club.</p></Card>}
       <Card wide title="Finances des clubs">
         <p className="muted">Barèmes provisoires (billetterie, abonnements, droits TV, sponsors, salaires, primes) ; chaque opération est inscrite au journal du club.</p>
         <Table rows={rows} onRow={(c) => go("clubs", c.uid)} cols={[{ head: "Club", cell: (c) => c.name }, { head: "Division", cell: (c) => c.division }, { head: "Solde", cell: (c) => <span className={c.balance_cents < 0 ? "error" : ""}>{c.balance}</span>, className: "right" }]} />
@@ -431,13 +400,14 @@ export function History() {
   const palmares = [...titles.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).slice(0, 20);
   return (
     <>
-      <Card title="Records — meilleurs buteurs de l'histoire"><Table rows={r.data?.scorers ?? []} cols={[{ head: "Joueur", cell: (x) => <>{x[0]}{x[4] && <span className="tag">retraité</span>}</> }, { head: "Club", cell: (x) => x[1] }, { head: "Buts", cell: (x) => x[2], className: "right" }, { head: "Matchs", cell: (x) => x[3], className: "right" }]} /></Card>
+      <Card title="Records — meilleurs buteurs de l'histoire"><Table rows={r.data?.scorers ?? []} cols={[{ head: "Joueur", cell: (x) => <><PlayerLink uid={x[5]}>{x[0]}</PlayerLink>{x[4] && <span className="tag">retraité</span>}</> }, { head: "Club", cell: (x) => x[1] }, { head: "Buts", cell: (x) => x[2], className: "right" }, { head: "Matchs", cell: (x) => x[3], className: "right" }]} /></Card>
       <Card title="Palmarès des clubs (titres de champion)">{palmares.length ? <Table rows={palmares} cols={[{ head: "Club", cell: (x) => x[0] }, { head: "Titres", cell: (x) => x[1], className: "right" }]} /> : <p className="muted">Aucune saison terminée.</p>}</Card>
-      <Card wide title="Hall of Fame">{(r.data?.hall_of_fame ?? []).length ? <Table rows={r.data!.hall_of_fame} cols={[{ head: "Joueur", cell: (x) => x[0] }, { head: "Poste", cell: (x) => x[1] }, { head: "Buts", cell: (x) => x[2], className: "right" }, { head: "Matchs", cell: (x) => x[3], className: "right" }]} /> : <p className="muted">Personne pour l'instant. Critère provisoire : joueur retraité avec 150 buts ou 500 matchs.</p>}</Card>
+      <Card wide title="Hall of Fame">{(r.data?.hall_of_fame ?? []).length ? <Table rows={r.data!.hall_of_fame} cols={[{ head: "Joueur", cell: (x) => <PlayerLink uid={x[4]}>{x[0]}</PlayerLink> }, { head: "Poste", cell: (x) => x[1] }, { head: "Buts", cell: (x) => x[2], className: "right" }, { head: "Matchs", cell: (x) => x[3], className: "right" }]} /> : <p className="muted">Personne pour l'instant. Critère provisoire : joueur retraité avec 150 buts ou 500 matchs.</p>}</Card>
       {!(a.data ?? []).length && <Card wide title="Historique"><p className="muted">Aucune saison terminée pour l'instant (l'archive est écrite à la validation MFA).</p></Card>}
       {(a.data ?? []).map((s: any) => (
         <Card wide key={s.season} title={`Saison ${s.season}-${s.season + 1}`}>
           <p>Coupe de Miréva : <strong>{s.cup_winner ?? "—"}</strong>{s.top_scorer && <> · meilleur buteur : {s.top_scorer[0]} ({s.top_scorer[1]}, {s.top_scorer[2]} buts)</>}</p>
+          {(s.supercup || s.others?.length > 0) && <p>{s.supercup && <>SuperCoupe de Miréva : <strong>{s.supercup[0]}</strong> contre {s.supercup[1]} ({s.supercup[2]})</>}{(s.others ?? []).map((o: any) => <span key={o[0]}> · {o[0]} : <strong>{o[1]}</strong></span>)}</p>}
           <Table rows={s.champions} cols={[{ head: "Division", cell: (c: any) => `${c[0]} ${c[1]}` }, { head: "Champion", cell: (c: any) => <strong>{c[2]}</strong> }]} />
           <details><summary>Montées et descentes ({s.movements.length})</summary><Table rows={s.movements} cols={[{ head: "Club", cell: (m: any) => m[0] }, { head: "De", cell: (m: any) => m[1] }, { head: "Vers", cell: (m: any) => m[2] }, { head: "Motif", cell: (m: any) => m[3] }]} /></details>
         </Card>
@@ -448,7 +418,7 @@ export function History() {
 
 // ---------- MFA ----------
 export function Mfa() {
-  const { status, role, refresh, tick } = useGame();
+  const { status, role, refresh, tick, go } = useGame();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const clubs = useLoad(() => (status?.started ? sim.clubs("") : Promise.resolve([])), [tick]);
   const moves = useLoad(() => (status?.started && status.pending.length ? sim.movements() : Promise.resolve([])), [tick, status?.pending.length]);
@@ -469,7 +439,7 @@ export function Mfa() {
   return (
     <>
       <Card wide title="Centre de contrôle de la MFA">
-        {!ok && <p className="confirm">Vous consultez en tant que « {role} ». Les décisions exigent le rôle Directeur de la MFA (barre du haut).</p>}
+        {!ok && <p className="confirm">Vous consultez en tant que « {role} ». Les décisions exigent d'activer votre fonction de Directeur de la MFA (barre du haut).</p>}
         <Msg m={msg} />
       </Card>
       <Card wide title="Montées et descentes">
@@ -520,28 +490,15 @@ export function Mfa() {
           <button className="btn" disabled={!ok || !v("cslot") || !v("cname") || !v("ccity")} onClick={() => act(() => sim.createClub(role, v("cslot"), v("cname"), v("ccity"), v("cstad"), v("ccol")), "Club créé.")}>Créer</button></div>
       </Card>
       <Card title="Quotas européens">
-        <p className="muted">Places européennes par division. Enregistrées dès maintenant ; elles s'appliqueront quand les compétitions européennes existeront (pays étrangers à fournir).</p>
+        <p className="muted">Places européennes par division. Elles s'appliquent au prochain tirage européen.</p>
         <div className="form"><select value={v("qdiv")} onChange={set("qdiv")}><option value="">— division —</option>{status.divisions.map((d) => <option key={d[0]} value={d[0]}>{d[1]}</option>)}</select>
           <label>Places<input value={v("qn")} onChange={set("qn")} inputMode="numeric" /></label>
           <button className="btn" disabled={!ok || !v("qdiv") || v("qn") === ""} onClick={() => act(() => sim.quota(role, v("qdiv"), Number(v("qn"))), "Quota enregistré.")}>Enregistrer</button></div>
         <p className="snap-meta">{(st.data?.quotas ?? []).map(([d, n]) => `${status.divisions.find((x) => x[0] === d)?.[1] ?? d} : ${n}`).join(" · ") || "Aucun quota défini."}</p>
       </Card>
-      <Card wide title="Dossiers d'enquête">
-        <div className="form"><ClubSel k="iclub" /><label>Objet<input value={v("isub")} onChange={set("isub")} /></label>
-          <button className="btn" disabled={!ok || !v("iclub") || !v("isub").trim()} onClick={() => act(() => sim.investigate(role, v("iclub"), v("isub")), "Enquête ouverte.")}>Ouvrir une enquête</button></div>
-        <Table rows={st.data?.investigations ?? []} empty="Aucun dossier." cols={[
-          { head: "N°", cell: (i) => i.id }, { head: "Club", cell: (i) => i.club }, { head: "Objet", cell: (i) => i.subject }, { head: "Ouvert", cell: (i) => i.opened },
-          { head: "Statut", cell: (i) => i.closed ? <span className="muted">clos le {i.closed} — {i.outcome}</span> : <CloseCase id={i.id} role={role} ok={ok} act={act} /> },
-        ]} />
-      </Card>
+      <Card wide title="Dossiers d'enquête"><p className="muted">Les enquêtes ont leur propre page : pièces, analyse de l'IA, risques et décision.</p><button className="btn primary" onClick={() => go("enquetes")}>Ouvrir les dossiers</button></Card>
     </>
   );
-}
-
-function CloseCase({ id, role, ok, act }: { id: number; role: string; ok: boolean; act: (f: () => Promise<any>, t: string) => Promise<void> }) {
-  const [o, setO] = useState(""); const [p, setP] = useState("0"); const [fi, setFi] = useState("0");
-  return <span className="inline"><input placeholder="Conclusion" value={o} onChange={(e) => setO(e.target.value)} /><input style={{ width: 60 }} title="Points retirés" value={p} onChange={(e) => setP(e.target.value.replace(/\D/g, ""))} /><input style={{ width: 90 }} title="Amende (€)" value={fi} onChange={(e) => setFi(e.target.value.replace(/\D/g, ""))} />
-    <button className="btn" disabled={!ok || !o.trim()} onClick={() => act(() => sim.closeCase(role, id, o, Number(p), Number(fi), 0), "Dossier clos.")}>Clore</button></span>;
 }
 
 // ---------- Entraîneurs ----------
@@ -565,32 +522,6 @@ export async function downloadExport(what: string) {
   a.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
   a.download = `mireva-${what}.json`;
   a.click();
-}
-
-// ---------- Onze sur le terrain ----------
-const LINE: Record<string, number> = { G: 0, DD: 1, DC: 1, DG: 1, MDC: 2, MC: 2, MOC: 2, AD: 3, AG: 3, BU: 3 };
-const SIDE: Record<string, number> = { DG: -1, AG: -1, DD: 1, AD: 1 };
-const LINES: Record<string, number[]> = { "4-3-3": [4, 3, 3], "4-2-3-1": [4, 5, 1], "3-5-2": [3, 5, 2], "5-3-2": [5, 3, 2], "4-5-1": [4, 5, 1] };
-function Lineup({ squad, formation, onPick }: { squad: PlayerOut[]; formation: string; onPick: (p: PlayerOut) => void }) {
-  const avail = squad.filter((p) => !p.injured && p.suspended === 0).sort((a, b) => b.gen - a.gen);
-  const need = [1, ...(LINES[formation] ?? [4, 4, 2])];
-  const used = new Set<string>();
-  const rows = need.map((n, line) => {
-    const r = avail.filter((p) => LINE[p.pos] === line && !used.has(p.uid)).slice(0, n);
-    while (r.length < n) { const f = avail.find((p) => !used.has(p.uid) && !r.includes(p) && p.pos !== "G"); if (!f) break; r.push(f); }
-    r.forEach((p) => used.add(p.uid));
-    return r.sort((a, b) => (SIDE[a.pos] ?? 0) - (SIDE[b.pos] ?? 0));
-  });
-  const y = [90, 70, 47, 22];
-  return (
-    <div className="lineup">
-      {rows.flatMap((r, line) => r.map((p, i) => (
-        <button key={p.uid} className="lp link" style={{ left: `${((i + 1) / (r.length + 1)) * 100}%`, top: `${y[line]}%`, color: "#fff" }} onClick={() => onPick(p)}>
-          <Gen v={p.gen} /><span>{p.name.split(" ").slice(-1)[0]}<br /><small className="muted">{p.pos}</small></span>
-        </button>
-      )))}
-    </div>
-  );
 }
 
 // ---------- Bandeau du club principal ----------
@@ -620,7 +551,7 @@ function ClubHero({ status, active, clubs, next, go }: { status: SimStatus; acti
   );
 }
 
-const KIND: Record<string, string> = { abonnements: "Abonnements", staff: "Salaires du staff", infrastructures: "Entretien des infrastructures", primes_joueurs: "Primes et bonus", primes_europe: "Primes européennes", billetterie: "Billetterie", droits_tv: "Droits TV", merchandising: "Produits dérivés", salaires: "Salaires", solde_initial: "Solde initial", sponsors: "Sponsors", injection: "Apports du propriétaire", primes: "Primes", transferts: "Transferts", indemnite: "Indemnités", amende: "Amendes" };
+const KIND: Record<string, string> = { abonnements: "Abonnements", staff: "Salaires du staff", infrastructures: "Entretien des infrastructures", primes_joueurs: "Primes et bonus", primes_europe: "Primes européennes", billetterie: "Billetterie", droits_tv: "Droits TV", merchandising: "Produits dérivés", salaires: "Salaires", solde_initial: "Solde initial", sponsors: "Sponsors", injection: "Apports du propriétaire", primes: "Primes", interets_dette: "Intérêts de la dette", remboursement_dette: "Remboursement de la dette", arrondi: "Arrondi à l'euro", transferts: "Transferts", indemnite: "Indemnités", amende: "Amendes" };
 
 export function ZoneIcon({ k }: { k?: string }) {
   if (!k) return <span className="zone" />;
@@ -649,7 +580,8 @@ export function Europe() {
           { head: "J", cell: (r: any) => r.p }, { head: "G", cell: (r: any) => r.w }, { head: "N", cell: (r: any) => r.d }, { head: "P", cell: (r: any) => r.l },
           { head: "Diff", cell: (r: any) => r.gf - r.ga }, { head: "Pts", cell: (r: any) => <strong>{r.pts}</strong> },
         ]} />
-        <p className="muted">Phase de ligue : les 8 premiers (4 en Conférence) sont qualifiés directs ; barrages ensuite, puis tours à élimination directe aller-retour et finale. Les matchs sont dans le calendrier.</p>
+        <p className="muted">Phase de ligue : les {c.direct} premiers sont qualifiés directs, puis barrages jusqu'à la {c.playoff}e place, puis tours à élimination directe aller-retour et finale. {c.table.length} clubs engagés.</p>
+        <EuroExtra key={c.cup} x={c.extra} />
       </>}
     </Card>
   );
@@ -668,7 +600,7 @@ export function Academy({ club }: { club: string | null }) {
   if (!d) return null;
   const act = async (f: () => Promise<string>) => { try { setMsg(await f()); } catch (e) { setMsg(String(e)); } setTick((t) => t + 1); };
   const cols = (promo: boolean) => [
-    { head: "Joueur", cell: (p: any) => p.name }, { head: "Âge", cell: (p: any) => p.age }, { head: "Poste", cell: (p: any) => p.pos },
+    { head: "Joueur", cell: (p: any) => <PlayerLink uid={p.uid}>{p.name}</PlayerLink> }, { head: "Âge", cell: (p: any) => p.age }, { head: "Poste", cell: (p: any) => p.pos },
     { head: "GEN", cell: (p: any) => p.gen }, { head: "POT", cell: (p: any) => p.potential },
     { head: "M", cell: (p: any) => p.apps }, { head: "B", cell: (p: any) => p.goals }, { head: "PD", cell: (p: any) => p.assists },
     { head: "CS", cell: (p: any) => p.clean }, { head: "Note", cell: (p: any) => p.rating ? p.rating.toFixed(1) : "–" },
@@ -699,18 +631,14 @@ export function Formation({ club }: { club: string | null }) {
   const d = st.data;
   useEffect(() => { if (d) { setLu(d.current); setSel(null); } }, [d]);
   if (!status?.started) return <NotStarted />;
-  if (!club) return <Card wide title="Formation"><p>Cette page est réservée aux rôles <strong>Président</strong> et <strong>Entraîneur</strong> : choisissez un club contrôlé dans la barre du haut.</p></Card>;
+  if (!club) return <Card wide title="Formation"><p>Cette page est réservée aux fonctions de <strong>Président</strong>, d'<strong>Entraîneur</strong> et de <strong>Sélectionneur</strong> : activez-en une dans la barre du haut.</p></Card>;
   if (!d || !lu) return null;
   const byUid: Record<string, any> = Object.fromEntries(d.squad.map((p: any) => [p.uid, p]));
   const xi: [string, string][] = lu.xi;
   const inXi = new Set(xi.map((x) => x[0]));
   const bench: string[] = lu.bench;
-  const rows = (() => {
-    const counts = [1, ...String(lu.formation).split("-").map(Number)];
-    const out: number[][] = []; let k = 0;
-    for (const n of counts) { out.push(Array.from({ length: n }, (_, i) => k + i)); k += n; }
-    return out;
-  })();
+  const lay = d.layout[lu.formation] ?? { slots: [], style: "", mods: [1, 1, 1] };
+  const pct = (v: number) => `${v >= 1 ? "+" : "−"}${Math.abs(Math.round((v - 1) * 100))} %`;
   const upd = (patch: any) => setLu({ ...lu, ...patch });
   const place = (uid: string) => {
     if (sel === null) { // sans poste choisi : bascule remplaçant
@@ -762,24 +690,13 @@ export function Formation({ club }: { club: string | null }) {
         </div>
         {msg && <p className="confirm">{msg}</p>}
         <p className="muted">Cliquez un poste sur le terrain puis un joueur de la liste pour le placer (ou un autre poste pour échanger). Sans poste choisi, cliquer un joueur le met sur le banc. Un joueur hors de son poste naturel perd en efficacité (pourcentage affiché).</p>
-        <div className="pitch" style={{ position: "relative", background: "linear-gradient(#1c6b3a,#175a30)", borderRadius: 12, padding: "12px 8px", margin: "12px 0", display: "flex", flexDirection: "column-reverse", gap: 10, minHeight: 440 }}>
-          {rows.map((r, ri) => (
-            <div key={ri} style={{ display: "flex", justifyContent: "space-around", alignItems: "center" }}>
-              {r.map((i) => { const p = byUid[xi[i]?.[0]]; const slot = xi[i]?.[1]; const fit = p ? p.fit[slot] : 100; return (
-                <button key={i} onClick={() => clickSlot(i)} style={{ minWidth: 92, padding: "6px 8px", borderRadius: 10, border: sel === i ? "2px solid #ffd54a" : "1px solid rgba(255,255,255,.35)", background: "rgba(0,0,0,.45)", color: "#fff", cursor: "pointer", textAlign: "center" }}>
-                  <div style={{ fontSize: 11, opacity: .8 }}>{slot}</div>
-                  <div style={{ fontWeight: 700, fontSize: 13 }}>{p ? p.name.split(" ").slice(-1)[0] : "—"}</div>
-                  <div style={{ fontSize: 11 }}>{p ? `GEN ${p.gen}` : ""}{fit < 100 ? <span style={{ color: "#ffb74d" }}> · {fit}%</span> : null}{p && (p.injured || p.suspended) ? " ⚠" : ""}</div>
-                  {lu.captain === p?.uid && <span title="Capitaine"> ©</span>}
-                </button>); })}
-            </div>
-          ))}
-        </div>
+        <p><strong>{lay.style}</strong> <span className="muted">Effet : attaque {pct(lay.mods[0])}, milieu {pct(lay.mods[1])}, défense {pct(lay.mods[2])}.</span></p>
+        <Pitch slots={xi.map((x) => x[1])} layout={lay.slots} selected={sel} onClick={clickSlot} render={(i) => { const p = byUid[xi[i]?.[0]]; const fit = p ? p.fit[xi[i][1]] : 100; return <><span>{p ? p.name.split(" ").slice(-1)[0] : "—"}{lu.captain === p?.uid && " ©"}</span><small>{p ? p.gen : ""}{fit < 100 && <span className="warn"> · {fit}%</span>}{p && (p.injured || p.suspended) ? " ⚠" : ""}</small><small>{lay.slots[i]?.role}</small></>; }} />
         <div className="form">{pickRole("captain", "Capitaine")}{pickRole("penalties", "Penalties")}{pickRole("free_kicks", "Coups francs")}{pickRole("corners", "Corners")}</div>
       </Card>
       <Card wide title="Effectif">
         <Table rows={d.squad.slice().sort((a: any, b: any) => (inXi.has(b.uid) ? 1 : 0) - (inXi.has(a.uid) ? 1 : 0) || b.gen - a.gen)} onRow={(p: any) => place(p.uid)} cols={[
-          { head: "Joueur", cell: (p: any) => p.name }, { head: "Poste", cell: (p: any) => p.pos }, { head: "Secondaires", cell: (p: any) => p.alt.length ? p.alt.join(", ") : "—" }, { head: "GEN", cell: (p: any) => p.gen }, { head: "POT", cell: (p: any) => p.potential },
+          { head: "Joueur", cell: (p: any) => <PlayerLink uid={p.uid}>{p.name}</PlayerLink> }, { head: "Profil", cell: (p: any) => p.profile }, { head: "Poste", cell: (p: any) => p.pos }, { head: "Secondaires", cell: (p: any) => p.alt.length ? p.alt.join(", ") : "—" }, { head: "GEN", cell: (p: any) => p.gen }, { head: "POT", cell: (p: any) => p.potential },
           { head: "Forme", cell: (p: any) => p.form }, { head: "Fatigue", cell: (p: any) => p.fatigue },
           { head: "Statut", cell: (p: any) => status_of(p) },
           { head: "Disponibilité", cell: (p: any) => p.injured ? <span className="error">Blessé</span> : p.suspended ? <span className="error">Suspendu</span> : "Disponible" },

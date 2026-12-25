@@ -39,9 +39,14 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
     up: include_str!("migrations/0004_up.sql"),
     down: Some(include_str!("migrations/0004_down.sql")),
     down_loses: Some("SELECT (SELECT count(*) FROM sim_state) + (SELECT count(*) FROM match_result) + (SELECT count(*) FROM news)"),
+}, Migration {
+    version: 5,
+    up: include_str!("migrations/0005_up.sql"),
+    down: Some(include_str!("migrations/0005_down.sql")),
+    down_loses: Some("SELECT count(*) FROM player_season"),
 }];
 
-pub const LATEST_SCHEMA: u32 = 4;
+pub const LATEST_SCHEMA: u32 = 5;
 
 pub(crate) fn version(conn: &Connection) -> Result<u32> {
     Ok(conn.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))?)

@@ -1,5 +1,5 @@
 //! Coupes d'Europe au format réel depuis 2024 (phase de ligue unique, tirage par chapeaux, barrages, élimination directe),
-//! adapté au nombre de clubs disponibles : 24 / 24 / 16 clubs.
+//! avec 36 clubs par compétition (V0.10). Les parties commencées avant gardent leur saison en cours à 24 / 24 / 16 clubs.
 use crate::model::*;
 use crate::params;
 use crate::schedule::{day_of, next_weekday_on_or_after, weekday};
@@ -40,8 +40,7 @@ fn ko_weeks(year: i32) -> [(i64, i64); 4] {
     [((2, 15), (2, 22)), ((3, 8), (3, 15)), ((4, 5), (4, 12)), ((4, 26), (5, 3))].map(|((m1, d1), (m2, d2))| (day_of(year + 1, m1, d1), day_of(year + 1, m2, d2)))
 }
 fn final_day(year: i32, cup: u8) -> i64 {
-    let (m, d, wd) = [(5, 27, 5), (5, 17, 2), (5, 24, 2)][cup as usize];
-    next_weekday_on_or_after(day_of(year + 1, m, d), wd)
+    crate::schedule::season_dates(year).euro_finals[cup as usize]
 }
 /// Mardi pour la Ligue des Champions, jeudi pour les deux autres.
 fn on_day(cup: u8, week_day: i64) -> i64 {
@@ -51,6 +50,23 @@ fn on_day(cup: u8, week_day: i64) -> i64 {
 impl World {
     pub fn is_foreign(&self, c: ClubIdx) -> bool {
         self.clubs[c].country != "MIR"
+    }
+
+    /// Nom du pays d'un club ou d'une sélection.
+    pub fn country_name(&self, c: ClubIdx) -> String {
+        let cl = &self.clubs[c];
+        if cl.country == "MIR" {
+            return "Miréva".into();
+        }
+        match crate::foreign::CLUBS.iter().find(|x| x.0 == cl.country) {
+            Some(x) if self.is_fictional(c) => x.1.into(),
+            _ => cl.city.clone(),
+        }
+    }
+
+    /// Club fictif d'un pays européen ajouté en V0.10.
+    pub fn is_fictional(&self, c: ClubIdx) -> bool {
+        self.clubs[c].uid.starts_with("EUF-")
     }
 
     fn strength(&self, c: ClubIdx) -> i32 {
@@ -63,7 +79,7 @@ impl World {
     pub fn euro_setup(&mut self) {
         self.euro.clear();
         let foreign: Vec<ClubIdx> = {
-            let mut f: Vec<ClubIdx> = (0..self.clubs.len()).filter(|&c| self.is_foreign(c)).collect();
+            let mut f: Vec<ClubIdx> = (0..self.clubs.len()).filter(|&c| self.is_foreign(c) && self.clubs[c].kind == 0).collect();
             f.sort_by_key(|&c| (std::cmp::Reverse(self.strength(c)), self.clubs[c].uid.clone()));
             f
         };
@@ -78,14 +94,25 @@ impl World {
         } else {
             self.euro_next.clone()
         };
-        let mut used = 0;
+        let mut left = foreign.clone();
         for cup in 0..3u8 {
             let size = params::EURO_SIZE[cup as usize];
             let mut clubs = mir[cup as usize].clone();
-            while clubs.len() < size && used < foreign.len() {
-                clubs.push(foreign[used]);
-                used += 1;
+            // Voie des champions : quelques clubs fictifs ont leur place en Ligue des Champions et en Europa League.
+            let keep = params::EURO_CHAMPIONS_PATH.get(cup as usize).copied().unwrap_or(0);
+            let real = size.saturating_sub(clubs.len() + keep);
+            let mut pick: Vec<ClubIdx> = left.iter().copied().filter(|&c| !self.is_fictional(c)).take(real).collect();
+            pick.extend(left.iter().copied().filter(|&c| self.is_fictional(c)).take(keep));
+            for &c in &left {
+                if clubs.len() + pick.len() >= size {
+                    break;
+                }
+                if !pick.contains(&c) {
+                    pick.push(c);
+                }
             }
+            left.retain(|c| !pick.contains(c));
+            clubs.extend(pick);
             if clubs.len() < 8 || clubs.len() % 4 != 0 {
                 clubs.truncate(clubs.len() / 4 * 4);
             }
@@ -147,28 +174,59 @@ impl World {
             days.push(d2);
         }
         if own_pot {
-            // Deux adversaires dans son propre chapeau : un cycle par chapeau, découpé en deux journées.
-            let mut d1 = vec![];
-            let mut d2 = vec![];
-            for pot in &pots {
-                let mut order: Vec<ClubIdx> = pot.clone();
-                for attempt in 0..4000 {
-                    rng.shuffle(&mut order);
-                    if attempt > 3000 || (0..k).all(|i| country(self, order[i]) != country(self, order[(i + 1) % k])) {
-                        break;
-                    }
-                }
-                for i in 0..k {
-                    let m = (order[i], order[(i + 1) % k]);
-                    if i % 2 == 0 {
-                        d1.push(m)
-                    } else {
-                        d2.push(m)
-                    }
-                }
+            // Deux journées à l'intérieur du chapeau. Avec 9 clubs par chapeau, le club restant rencontre celui d'un autre chapeau.
+            let mut met: std::collections::BTreeSet<(ClubIdx, ClubIdx)> = days.iter().flatten().flat_map(|&(a, b)| [(a, b), (b, a)]).collect();
+            let mut homes: std::collections::BTreeMap<ClubIdx, i32> = Default::default();
+            for (h, a) in days.iter().flatten() {
+                *homes.entry(*h).or_default() += 1;
+                *homes.entry(*a).or_default() -= 1;
             }
-            days.push(d1);
-            days.push(d2);
+            for cross in [[(0usize, 1usize), (2, 3)], [(0, 2), (1, 3)]] {
+                let mut best: Vec<(ClubIdx, ClubIdx)> = vec![];
+                let mut best_bad = usize::MAX;
+                for _ in 0..6000 {
+                    let mut m: Vec<(ClubIdx, ClubIdx)> = vec![];
+                    let mut left: Vec<ClubIdx> = vec![];
+                    for pot in &pots {
+                        let mut o = pot.clone();
+                        rng.shuffle(&mut o);
+                        // Glouton : chaque club prend le premier adversaire permis encore libre.
+                        while let Some(a) = o.pop() {
+                            match o.iter().rposition(|&b| !met.contains(&(a, b)) && country(self, a) != country(self, b)) {
+                                Some(i) => m.push((a, o.remove(i))),
+                                None => left.push(a),
+                            }
+                        }
+                    }
+                    if left.len() == 4 && k % 2 == 1 {
+                        for (x, y) in cross {
+                            m.push((left[x], left[y]));
+                        }
+                    } else {
+                        for p in left.chunks(2).filter(|p| p.len() == 2) {
+                            m.push((p[0], p[1]));
+                        }
+                    }
+                    let bad = m.iter().filter(|&&(a, b)| met.contains(&(a, b))).count() * 100 + m.iter().filter(|&&(a, b)| country(self, a) == country(self, b)).count();
+                    if m.len() == clubs.len() / 2 && bad < best_bad {
+                        best_bad = bad;
+                        best = m;
+                        if bad == 0 {
+                            break;
+                        }
+                    }
+                }
+                for m in best.iter_mut() {
+                    if homes.get(&m.0) > homes.get(&m.1) {
+                        *m = (m.1, m.0);
+                    }
+                    *homes.entry(m.0).or_default() += 1;
+                    *homes.entry(m.1).or_default() -= 1;
+                    met.insert(*m);
+                    met.insert((m.1, m.0));
+                }
+                days.push(best);
+            }
         }
         rng.shuffle(&mut days);
         let weeks = league_weeks(self.season);
@@ -282,7 +340,8 @@ impl World {
             match stage {
                 0 => {
                     let table: Vec<ClubIdx> = self.euro_table(cup).iter().map(|r| r.club).collect();
-                    let (direct, po_from, po_to) = if cup == 2 { (4, 4, 12) } else { (8, 8, 24) };
+                    // 36 clubs : 8 qualifiés directs, barrages de la 9e à la 24e place. (16 clubs : ancienne Conférence des parties en cours.)
+                    let (direct, po_from, po_to) = if table.len() <= 16 { (4, 4, 12) } else { (8, 8, 24) };
                     // Vivier réduit : le tableau complet ne se remplit pas, on passe directement
                     // aux quarts (8 clubs) ou aux huitièmes (16 clubs) sans barrages.
                     if table.len() < po_to {
@@ -310,8 +369,8 @@ impl World {
                     let mut winners: Vec<ClubIdx> = self.stage_winners(cup, 1).into_iter().map(|w| w.0).collect();
                     rng.shuffle(&mut winners);
                     let direct = self.euro[i].direct.clone();
+                    let next = if direct.len() == 4 { 3 } else { 2 };
                     let pairs: Vec<(ClubIdx, ClubIdx)> = direct.into_iter().zip(winners).collect();
-                    let next = if cup == 2 { 3 } else { 2 };
                     for &(a, b) in &pairs {
                         for c in [a, b] {
                             self.pay(c, prize.3[next as usize - 1] * 100, "primes_europe", &format!("{n} : qualification"));
@@ -341,6 +400,7 @@ impl World {
                 _ => {
                     if let Some(&(w, _)) = self.stage_winners(cup, 5).first() {
                         self.euro[i].winner = Some(w);
+                        self.title(w, n);
                         self.pay(w, prize.4 * 100, "primes_europe", &format!("{n} : victoire finale"));
                         let wn = self.clubs[w].name.clone();
                         self.news("Compétitions", &format!("{wn} remporte la {n}"), "Finale sur terrain neutre.");

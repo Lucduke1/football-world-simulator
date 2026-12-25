@@ -53,3 +53,12 @@ Ouvertes : D-02, D-05, D-08, D-10 à D-18, D-20, D-22, D-24 à D-27, D-29, D-30,
 - D-43 : format européen « réel » (phase de ligue à 36 simplifiée à 24 clubs, 8 journées) adapté aux clubs fournis.
 - D-44 : primes européennes fictives de type UEFA (params::EURO_PRIZE).
 - D-45 : GEN des clubs étrangers : fournis si présents, sinon générés.
+
+## V0.10 (demandes de l'utilisateur du 2026-12-25 ; hypothèses à valider)
+- D-46 : une dette à 0 dans le classeur est lue comme « non renseignée » : le jeu en estime une. Seul Impérial a un montant (1,3 milliard d'euros).
+- D-47 : Miréva est traitée comme une sélection européenne.
+- D-48 : cycle international provisoire de quatre ans : Euro la première saison, Ligue des Nations, Coupe du Monde la troisième, Ligue des Nations.
+- D-49 : sans mandat à la MFA, l'institution valide seule montées et descentes.
+- D-50 : sur une nouvelle partie, le troisième avant-centre d'un effectif devient ailier, GEN conservé ; les parties existantes ne sont pas modifiées.
+- D-51 : les clubs fictifs reçoivent des places réservées en Ligue des Champions et en Europa League (voie des champions).
+- D-52 : SuperCoupe après la dernière compétition de clubs ; en cas de doublé, le champion affronte le finaliste de la Coupe.

@@ -58,8 +58,10 @@ pub const RETIREMENT_PROPOSAL_AGE: i32 = 42;
 
 /// Clubs de Miréva engagés en Europe pour la saison 2027-2028 (décision de l'utilisateur).
 pub const EURO_2027: [&[&str]; 3] = [&["Impérial", "Immortal"], &["Origin", "Valiant", "Paradise"], &["Eternal"]];
-/// Taille de la phase de ligue de chaque coupe d'Europe (adaptée aux 59 clubs de la base mondiale).
-pub const EURO_SIZE: [usize; 3] = [24, 24, 16];
+/// Taille de la phase de ligue de chaque coupe d'Europe (format réel depuis 2024 : 36 clubs).
+pub const EURO_SIZE: [usize; 3] = [36, 36, 36];
+/// Places réservées aux meilleurs clubs fictifs (voie des champions) en Ligue des Champions et en Europa League.
+pub const EURO_CHAMPIONS_PATH: [usize; 2] = [6, 9];
 /// Primes UEFA PROVISOIRES (inspirées des montants 2024-2025), en euros :
 /// participation, victoire, nul, puis prime par tour atteint (barrages, huitièmes, quarts, demies, finale), victoire finale.
 pub const EURO_PRIZE: [(i64, i64, i64, [i64; 5], i64); 3] = [

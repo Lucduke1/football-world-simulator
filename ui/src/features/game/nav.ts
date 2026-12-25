@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import type { SimStatus } from "../../ipc/sim";
+import type { Mandate, SimStatus } from "../../ipc/sim";
 import type { Role } from "../../i18n/fr";
 
 export interface Ctx {
@@ -14,6 +14,10 @@ export interface Ctx {
   setActiveClub: (uid: string) => void;
   activePlayer: { uid: string; name: string; club_uid: string | null } | null;
   setActivePlayer: (p: { uid: string; name: string; club_uid: string | null } | null) => void;
+  /** Responsabilité active (club, sélection ou organisation) ; null en observateur ou joueur. */
+  mandate: Mandate | null;
+  setMandate: (id: number) => void;
+  openPlayer: (uid: string) => void;
 }
-export const GameCtx = createContext<Ctx>({ status: null, role: "observer", tick: 0, go: () => {}, openDeal: () => {}, unread: 0, refresh: async () => {}, activeClub: null, setActiveClub: () => {}, activePlayer: null, setActivePlayer: () => {} });
+export const GameCtx = createContext<Ctx>({ status: null, role: "observer", tick: 0, go: () => {}, openDeal: () => {}, unread: 0, refresh: async () => {}, activeClub: null, setActiveClub: () => {}, activePlayer: null, setActivePlayer: () => {}, mandate: null, setMandate: () => {}, openPlayer: () => {} });
 export const useGame = () => useContext(GameCtx);

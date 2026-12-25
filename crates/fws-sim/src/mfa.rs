@@ -168,11 +168,17 @@ impl World {
 
     /// Rachat : vous prenez (ou cédez) le contrôle d'un club.
     pub fn set_control(&mut self, c: ClubIdx, on: bool) {
-        self.clubs[c].controlled = on;
+        let uid = self.clubs[c].uid.clone();
+        if on {
+            let _ = self.add_mandate("president", &uid);
+        } else {
+            for id in self.mandates.iter().filter(|m| m.entity == uid).map(|m| m.id).collect::<Vec<_>>() {
+                let _ = self.remove_mandate(id);
+            }
+        }
         let n = self.clubs[c].name.clone();
         if on {
             self.news("Clubs", &format!("Rachat : {n} change de propriétaire"), "Le groupe Genestet prend le contrôle du club.");
-            self.welcome(c);
         } else {
             self.news("Clubs", &format!("{n} est cédé"), "Le groupe Genestet quitte le club.");
         }
@@ -201,7 +207,14 @@ impl World {
         self.clubs[b].colors = crate::names::colors(&mut s);
         self.clubs[b].provenance = Provenance::Generated;
         self.clubs[b].reputation = self.clubs[b].reputation.saturating_sub(20);
+        let ub = self.clubs[b].uid.clone();
+        self.mandates.retain(|m| m.entity != ub);
         self.clubs[b].controlled = false;
+        let debts = std::mem::take(&mut self.clubs[b].debts);
+        for mut d in debts {
+            d.id = self.clubs[a].debts.iter().map(|x| x.id).max().unwrap_or(0) + 1;
+            self.clubs[a].debts.push(d);
+        }
         let lvl = self.level(b);
         for (k, pos) in generate::SQUAD_POS.iter().enumerate() {
             let mut p = generate::generated_player(&mut s, format!("M{}-{}-{k:02}", self.day, self.clubs[b].uid), *pos, params::generated_level_gen(lvl), self.season, Some(b), false);
