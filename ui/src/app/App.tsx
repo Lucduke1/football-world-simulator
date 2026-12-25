@@ -8,6 +8,7 @@ import { SettingsPage } from "../features/settings/SettingsPage";
 import { ComingPage } from "../features/coming/ComingPage";
 import { SavesPage } from "../features/saves/SavesPage";
 import { ImportPage } from "../features/import/ImportPage";
+import { Icon } from "../components/icons";
 import { GameCtx } from "../features/game/nav";
 import * as G from "../features/game/Pages";
 
@@ -75,11 +76,11 @@ export function App() {
     <GameCtx.Provider value={{ status, role, tick, go, refresh }}>
       <div className="shell">
         <aside className="sidebar" aria-label="Navigation principale">
-          <div className="brand">Football World<br /><span>Simulator</span></div>
+          <div className="brand"><span className="logo">FWS</span>Miréva</div>
           <nav>
             {PAGES.map((p) => (
               <button key={p.id} className={"nav-item" + (p.id === page ? " active" : "")} onClick={() => go(p.id)} aria-current={p.id === page ? "page" : undefined}>
-                <span className="nav-icon" aria-hidden>{p.icon}</span><span>{p.label}</span>
+                <span className="nav-icon"><Icon name={p.id} /></span><span>{p.label}</span>
               </button>
             ))}
           </nav>
@@ -90,7 +91,7 @@ export function App() {
             <div className="topbar-world">
               {world ? <><strong>{world.name}</strong><span className={"tag tag-" + world.provenance}>{fr.provenance[world.provenance]}</span></> : <span className="muted">Aucun monde ouvert</span>}
             </div>
-            <div className="topbar-date">{started ? formatDate(status!.date) : world ? formatDate(world.current_date) : "—"}</div>
+            {(started || world) && <div className="topbar-date">{started ? formatDate(status!.date) : formatDate(world!.current_date)}</div>}
             <label className="topbar-role"><span className="muted">Rôle</span>
               <select value={role} onChange={(e) => setRole(e.target.value as Role)}>{(Object.keys(fr.roles) as Role[]).map((r) => <option key={r} value={r}>{fr.roles[r]}</option>)}</select>
             </label>

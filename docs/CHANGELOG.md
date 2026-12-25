@@ -55,3 +55,11 @@
 - Contrats : prolongation (refus sous 90 % du salaire demandé) et libération (indemnité provisoire de 26 semaines).
 - Records : meilleurs buteurs de l'histoire, palmarès des clubs, Hall of Fame (critère provisoire : 150 buts ou 500 matchs).
 - Le bandeau du compte rendu disparaît au changement de page.
+
+## 0.6.0 — refonte visuelle
+- Thème « Nuit de stade » : fond sombre violet, accents néon, cartes translucides, typographie renforcée.
+- Barre latérale compacte avec icônes vectorielles ; logo FWS ; contrôle du temps en pilule.
+- Accueil : bandeau du club principal et tuiles de vos clubs.
+- Écussons générés (initiales + couleur stable) dans les classements et la liste des clubs ; aucun logo réel.
+- Fiche joueur façon carte : note, poste, puces, statistiques en tuiles, attributs colorés.
+- Fiche club : onze probable sur le terrain selon le dispositif, tuiles « En bref », libellés financiers en français.
