@@ -16,6 +16,8 @@ pub mod engine;
 pub mod awards;
 pub mod deals;
 pub mod euro;
+pub mod kings;
+pub mod club_life;
 pub mod lineup;
 pub mod world_base;
 pub mod mfa;

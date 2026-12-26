@@ -71,6 +71,11 @@ impl Store {
     /// Crée le monde simulé à partir des clubs et joueurs présents dans la base (importés),
     /// en générant ce qui manque, marqué comme généré.
     pub fn start_simulation(&mut self) -> Result<World> {
+        self.start_simulation_with(false)
+    }
+
+    /// `kings` : base de la King's League intégrée au jeu (option de la nouvelle partie, active par défaut dans l'application).
+    pub fn start_simulation_with(&mut self, kings: bool) -> Result<World> {
         if self.has_sim()? {
             return Err(StoreError::Invalid(
                 "la simulation de ce monde a déjà commencé".into(),
@@ -129,7 +134,7 @@ impl Store {
             })?
             .collect::<std::result::Result<_, _>>()?;
         drop(st);
-        let mut w = World::new(seed, fws_rules::official_pyramid(), &clubs, &players);
+        let mut w = World::new_with(seed, fws_rules::official_pyramid(), &clubs, &players, kings);
         w.welcome_all();
         self.save_world(&mut w)?;
         Ok(w)

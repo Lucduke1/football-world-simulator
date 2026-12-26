@@ -62,14 +62,15 @@ export function TransferMarket({ club }: { club: string | null }) {
           <p className="muted">Les offres reçues apparaissent aussi dans la boîte mail. Cliquez une ligne pour ouvrir la négociation.</p>
         </>}
         {tab === "vente" && <>
-          <p className="muted">Placez un joueur sur la liste des transferts avec un prix : les clubs de l'IA intéressés feront des offres (visibles ici et dans les messages).</p>
+          <p className="muted">Placez un joueur sur la liste des transferts avec un prix, ou sur la liste des prêts : les clubs s'y intéressent davantage et leurs demandes arrivent dans les messages.</p>
           <Table rows={squad.data ?? []} cols={[
             { head: "Joueur", cell: (r: any) => <PlayerLink uid={r.uid}>{r.name}</PlayerLink> }, { head: "Âge", cell: (r: any) => r.age }, { head: "Poste", cell: (r: any) => r.pos }, { head: "GEN", cell: (r: any) => r.gen },
             { head: "Valeur", cell: (r: any) => eur(r.value), className: "right" }, { head: "Salaire/sem.", cell: (r: any) => eur(r.wage), className: "right" }, { head: "Contrat", cell: (r: any) => r.contract_end },
-            { head: "Liste", cell: (r: any) => r.listed ? <strong>{eur(r.listed)}</strong> : "—" },
+            { head: "Liste", cell: (r: any) => r.listed || r.loan ? <>{r.listed && <strong>Vente {eur(r.listed)}</strong>}{r.listed && r.loan ? " · " : ""}{r.loan && <strong>Prêt</strong>}</> : "—" },
             { head: "", cell: (r: any) => canAct ? <span className="form">
               <input type="number" style={{ width: 110 }} placeholder="Prix (€)" value={asks[r.uid] ?? Math.round(r.value / 100)} onChange={(e) => setAsks({ ...asks, [r.uid]: Number(e.target.value) })} />
               <button className="btn" onClick={() => void act(() => sim.listPlayer(role, r.uid, asks[r.uid] ?? Math.round(r.value / 100), true))}>Mettre en vente</button>
+              <button className="btn" onClick={() => void act(() => sim.listLoan(r.uid, !r.loan))}>{r.loan ? "Retirer du prêt" : "Proposer en prêt"}</button>
               {r.listed && <button className="btn" onClick={() => void act(() => sim.listPlayer(role, r.uid, 0, false))}>Retirer</button>}
             </span> : null },
           ]} />

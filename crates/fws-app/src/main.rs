@@ -789,11 +789,11 @@ fn sim_status(state: State<AppState>) -> CmdResult<SimStatus> {
 }
 
 #[tauri::command]
-fn sim_start(state: State<AppState>) -> CmdResult<()> {
+fn sim_start(state: State<AppState>, kings: bool) -> CmdResult<()> {
     let w = {
         let mut g = state.world.lock().unwrap();
         let store = g.as_mut().ok_or("aucun monde ouvert")?;
-        store.start_simulation().map_err(|e| fail(&state, e))?
+        store.start_simulation_with(kings).map_err(|e| fail(&state, e))?
     };
     log(
         &state,
@@ -1828,7 +1828,7 @@ fn squad_market(state: State<AppState>, club_uid: String) -> CmdResult<serde_jso
             let pl = &w.players[p];
             serde_json::json!({ "uid": pl.uid, "name": pl.name, "age": pl.age(day), "pos": pl.pos.label(), "gen": pl.gen(), "potential": pl.potential,
                 "value": w.market_value(p), "wage": pl.wage, "contract_end": pl.contract_end_year,
-                "listed": w.listed.iter().find(|(q, _)| *q == p).map(|(_, a)| *a), "rank": w.rank_in(c, p) })
+                "listed": w.listed.iter().find(|(q, _)| *q == p).map(|(_, a)| *a), "loan": w.loan_listed.contains(&p), "number": pl.number, "rank": w.rank_in(c, p) })
         }).collect();
         serde_json::json!(rows)
     })
@@ -1850,7 +1850,8 @@ fn euro_state(state: State<AppState>) -> CmdResult<serde_json::Value> {
             serde_json::json!({ "cup": e.cup, "name": fws_sim::euro::NAMES[e.cup as usize], "season": e.season,
                 "stage": STAGES[(e.stage as usize).min(6)], "winner": e.winner.map(|c| w.clubs[c].name.clone()), "table": table, "direct": if table_len(e) <= 16 { 4 } else { 8 }, "playoff": if table_len(e) <= 16 { 12 } else { 24 }, "extra": v10::euro_extra(w, e.cup) })
         }).collect();
-        serde_json::json!({ "season": w.season, "cups": cups })
+        let usc = w.fixtures.iter().find(|f| matches!(f.comp, fws_sim::Competition::UefaSuperCup)).map(|f| serde_json::json!({ "date": fws_core::WorldDay(f.day).to_civil().to_string(), "home": w.clubs[f.home].name, "away": w.clubs[f.away].name, "score": f.result.as_ref().map(|r| (r.hg, r.ag, r.pens)) }));
+        serde_json::json!({ "season": w.season, "cups": cups, "supercup": usc, "supercups": w.uefa_supercup, "ballon": w.ballon })
     })
 }
 
@@ -1923,6 +1924,7 @@ fn efl_edit_player(
         let p = player_idx(w, &uid)?;
         let before = format!("{:?} pot {}", w.players[p].attrs, w.players[p].potential);
         w.players[p].attrs = attrs.map(|a| a.clamp(1, 99));
+        w.players[p].gen_adj = 0; // le GEN suit désormais les attributs choisis
         w.players[p].potential = potential.clamp(1, 99).max(w.players[p].gen());
         w.players[p].edited = true;
         Ok((
@@ -2149,7 +2151,12 @@ fn main() {
             v10::selection_call,
             v10::selection_auto,
             v10::player_profile,
-            v10::club_honours
+            v10::club_honours,
+            v10::coach_state,
+            v10::coach_fire,
+            v10::coach_hire,
+            v10::list_loan,
+            v10::debt_plan
         ])
         .run(tauri::generate_context!())
         .expect("échec du démarrage de l'application");

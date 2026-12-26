@@ -1,6 +1,10 @@
 # Passation
 
-## État au 2026-12-25 (V0.11.0)
+## État au 2026-12-26 (V0.12.0)
+
+Base King's League : `data/world/kings.json` (`kings.rs`, option de la nouvelle partie). Vie des clubs (entraîneurs, prêts, plans de dette, rotation, SuperCoupe de l'UEFA, Ballon d'Or mondial) : `club_life.rs`. Priorité des sources : texte de l'utilisateur, puis Osiris_Saison_1.xlsx, puis le fichier Mireva. À valider : DECISIONS.md, section V0.12.
+
+## État précédent (V0.11.0)
 
 Le jeu est jouable de bout en bout. La V0.10 est développée et testée sous Windows, en attente de validation par l'utilisateur.
 
@@ -18,7 +22,7 @@ Tout nouveau champ de `World`, `Club` ou `Player` porte `#[serde(default)]` ; co
 Pages communes : styles PRO dans `ui/src/theme/theme.css`, PLAYER dans `player.css` (tout sélecteur sous `[data-mode="player"]`), choix dans `mode.tsx`.
 
 ## Prochaines actions
-0. Lire `NEXT_UPDATE.md` : demandes notées pour la prochaine mise à jour, à ne pas commencer avant les précisions de l'utilisateur.
+0. `NEXT_UPDATE.md` : liste traitée en V0.12.
 1. Validation de la V0.11, puis de la V0.10 par l'utilisateur, en particulier les hypothèses D-46 à D-52 (DECISIONS.md).
 2. Voir KNOWN_ISSUES.md, section V0.10.
 

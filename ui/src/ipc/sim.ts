@@ -25,7 +25,7 @@ export interface TransferRow { day: number; date: string; player: string; player
 
 export const sim = {
   status: () => invoke<SimStatus>("sim_status"),
-  start: () => invoke<void>("sim_start"),
+  start: (kings: boolean) => invoke<void>("sim_start", { kings }),
   advance: (days: number, clubUid: string | null = null) => invoke<AdvanceReport>("sim_advance", { days, clubUid }),
   cancel: () => invoke<void>("sim_cancel"),
   standings: (division: string, group: string) => invoke<StandingOut[]>("standings", { division, group }),
@@ -80,6 +80,11 @@ export const sim = {
   caseDecide: (id: number, f: any) => invoke<string>("case_decide", { id, decision: f.decision, motive: f.motive, points: f.points, fineEur: f.fine, banDays: f.ban, licence: f.licence }),
   debts: (clubUid: string) => invoke<any>("debts_state", { clubUid }),
   debtRepay: (clubUid: string, id: number, euros: number) => invoke<string>("debt_repay", { clubUid, id, euros }),
+  debtPlan: (clubUid: string, id: number, season: number, percent: number) => invoke<string>("debt_plan", { clubUid, id, season, percent }),
+  coachState: (clubUid: string) => invoke<any>("coach_state", { clubUid }),
+  coachFire: (clubUid: string) => invoke<string>("coach_fire", { clubUid }),
+  coachHire: (clubUid: string, name: string) => invoke<string>("coach_hire", { clubUid, name }),
+  listLoan: (playerUid: string, on: boolean) => invoke<string>("list_loan", { playerUid, on }),
   cup: () => invoke<any>("cup_state"),
   intl: () => invoke<any>("intl_state"),
   selection: (uid: string) => invoke<any>("selection_state", { uid }),

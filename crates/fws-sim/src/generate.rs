@@ -60,6 +60,11 @@ pub fn gen_attrs(s: &mut Stream, pos: Pos, target: i32) -> [u8; 6] {
     a
 }
 
+/// Baisse du GEN des seuls joueurs générés par le jeu (décision de l'utilisateur) : 2 ou 3 points.
+pub fn generated_malus(s: &mut Stream) -> i32 {
+    2 + s.below(2) as i32
+}
+
 pub fn generated_player(
     s: &mut Stream,
     uid: String,
@@ -75,7 +80,8 @@ pub fn generated_player(
         18 + s.below(16) as i32
     };
     // level_gen = borne basse de la fourchette du niveau (15 points de large).
-    let target = level_gen - 3 + s.below(16) as i32 - if young { 10 } else { 0 };
+    // V0.12 : les joueurs générés par le jeu perdent 2 à 3 points de GEN.
+    let target = level_gen - 3 - generated_malus(s) + s.below(16) as i32 - if young { 10 } else { 0 };
     let mut p = Player {
         uid,
         name: names::person(s),
@@ -108,6 +114,8 @@ pub fn generated_player(
         at_arrival: (0, 0, 0),
         titles: vec![],
         pos_changes: vec![],
+        gen_adj: 0,
+        number: 0,
     };
     let g = p.gen() as i32;
     // Talents exceptionnels rares (§32) : 1 sur 200 environ.
@@ -176,6 +184,7 @@ pub fn build(
     init_clubs: &[InitClub],
     init_players: &[InitPlayer],
     year: i32,
+    kings: bool,
 ) -> Built {
     let mut s = WorldSeed(seed).stream("generation/world");
     let mut clubs: Vec<Club> = vec![];
@@ -331,11 +340,18 @@ pub fn build(
             at_arrival: (0, 0, 0),
             titles: vec![],
             pos_changes: vec![],
+            gen_adj: 0,
+            number: 0,
         };
+        // Le GEN fourni est conservé tel quel, même s'il diffère de celui que donnent les attributs (V0.12).
+        if let Some(g) = ip.gen {
+            p.gen_adj = (g as i32 - p.gen() as i32) as i8;
+        }
         p.potential = ip.potential.unwrap_or(p.gen()).max(p.gen());
         p.wage = wage_for(p.gen(), lvl);
         players.push(p);
     }
+    crate::kings::place(&mut s, kings, &clubs, &mut players, year);
     // Compléter chaque effectif jusqu'à 25 selon les besoins de poste.
     for ci in 0..clubs.len() {
         let lvl = level_of(pyramid, &clubs[ci].division);
@@ -345,6 +361,9 @@ pub fn build(
             .map(|p| p.pos)
             .collect();
         let mut n = 0;
+        if have.len() >= 18 && players.iter().any(|p| p.club == Some(ci) && p.uid.starts_with(crate::kings::PREFIX)) {
+            continue; // l'effectif fourni est complet : aucun joueur ajouté
+        }
         for pos in SQUAD_POS {
             if let Some(k) = have.iter().position(|&h| h == pos).or_else(|| have.iter().position(|&h| h.line() == pos.line())) {
                 have.remove(k);

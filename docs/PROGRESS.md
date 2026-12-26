@@ -10,6 +10,7 @@
 | V0.4 à V0.9 | livrées | Voir CHANGELOG.md, KNOWN_ISSUES.md et l'historique Git |
 | V0.10 | testée sous Windows | Tests automatiques et essai piloté de l'application sur une saison complète ; à valider par l'utilisateur |
 | V0.11 | testée sous Windows | Modes PRO et PLAYER, optimisations ; à valider par l'utilisateur |
+| V0.12 | testée sous Windows | Base King's League intégrée, demandes de NEXT_UPDATE.md ; à valider par l'utilisateur |
 
 ## Fonctionnalités V0.2
 

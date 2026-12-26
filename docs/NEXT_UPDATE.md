@@ -1,6 +1,6 @@
 # Notes pour la prochaine mise à jour
 
-Demandes de l'utilisateur du 2026-12-25. Rien n'est commencé : il les précisera avant le développement.
+Demandes de l'utilisateur du 2026-12-25, **développées en V0.12** (2026-12-26).
 
 ## Première liste
 1. Pouvoir virer un entraîneur et en recruter un nouveau.

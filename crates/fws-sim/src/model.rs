@@ -274,6 +274,12 @@ pub struct Player {
     /// Changements de poste : (saison, ancien, nouveau).
     #[serde(default)]
     pub pos_changes: Vec<(i32, Pos, Pos)>,
+    /// Écart entre le GEN fourni par la base et le GEN calculé d'après les attributs (V0.12).
+    #[serde(default)]
+    pub gen_adj: i8,
+    /// Numéro de maillot fourni par la base (0 = non fourni).
+    #[serde(default)]
+    pub number: u8,
 }
 
 /// Passage dans un club au cours d'une saison.
@@ -327,7 +333,7 @@ impl Player {
     pub fn gen(&self) -> u8 {
         let w = crate::params::gen_weights(self.pos);
         let s: u32 = self.attrs.iter().zip(w).map(|(a, w)| *a as u32 * w).sum();
-        ((s + 50) / 100).clamp(1, 99) as u8
+        (((s + 50) / 100) as i32 + self.gen_adj as i32).clamp(1, 99) as u8
     }
     pub fn age(&self, day: WorldDay) -> i32 {
         let d = day.to_civil();
@@ -401,6 +407,8 @@ pub enum Competition {
     },
     /// SuperCoupe de Miréva : match unique de fin de saison.
     SuperCup,
+    /// SuperCoupe de l'UEFA : vainqueur de la Ligue des Champions contre vainqueur de l'Europa League.
+    UefaSuperCup,
     /// Sélections nationales. `key` = compétition ; group = 255 hors groupes ; round = journée ou tour ; ko = élimination directe.
     Intl {
         key: String,
@@ -436,6 +444,7 @@ impl Competition {
             ),
             Competition::Friendly => "Match amical".into(),
             Competition::SuperCup => "SuperCoupe de Miréva".into(),
+            Competition::UefaSuperCup => "SuperCoupe de l'UEFA".into(),
             Competition::Intl { name, label, .. } => format!("{name} · {label}"),
             Competition::Euro { cup, stage, leg, md } => {
                 let n = crate::euro::NAMES[*cup as usize];

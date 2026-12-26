@@ -48,3 +48,10 @@
 ## V0.11 — limites connues
 - Taille des parties : environ 70 Mo par saison, surtout le détail des matchs ; chaque avance recopie le fichier pour le point automatique. Format inchangé dans cette version.
 - Les couleurs du mode PLAYER et les écussons viennent du nom du club, pas du champ « Couleurs ».
+
+## V0.12 — limites connues
+- L'import d'un classeur ne lit toujours pas les feuilles Finances et Contrats : budgets, dettes, contrats et salaires viennent de la base intégrée.
+- Coupe de Miréva : les écarts entre divisions donnent souvent de larges scores (12 au maximum).
+- Un club étranger à l'effectif décimé peut faire moins de cinq changements.
+- Une composition enregistrée par le joueur n'est pas modifiée par la rotation.
+- Les championnats étrangers ne sont pas simulés : le Ballon d'Or compare les statistiques par match.

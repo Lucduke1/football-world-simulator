@@ -77,6 +77,7 @@ impl World {
 
     /// Engagés de la saison et tirage de la phase de ligue.
     pub fn euro_setup(&mut self) {
+        self.remember_euro_winners();
         self.euro.clear();
         let foreign: Vec<ClubIdx> = {
             let mut f: Vec<ClubIdx> = (0..self.clubs.len()).filter(|&c| self.is_foreign(c) && self.clubs[c].kind == 0).collect();

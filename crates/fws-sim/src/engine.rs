@@ -3,6 +3,7 @@
 //! de l'entraîneur, de l'avantage du terrain et de la météo. Les événements produits alimentent la 2D.
 
 use crate::model::*;
+use crate::params;
 use fws_rng::Stream;
 
 pub struct Side<'a> {
@@ -28,7 +29,8 @@ impl Side<'_> {
 }
 
 fn eff(p: &Player, a: usize) -> f64 {
-    let base = p.attrs[a] as f64;
+    // Le GEN fourni fait foi : son écart avec les attributs compte aussi sur le terrain (V0.12).
+    let base = (p.attrs[a] as f64 + p.gen_adj as f64).max(5.0);
     let mood = 1.0 + (p.form as f64 + p.morale as f64) / 400.0;
     let tired = 1.0 - p.fatigue as f64 / 250.0;
     base * mood * tired
@@ -128,6 +130,12 @@ pub fn play(
         1.0
     };
     let (sh, sa) = (strength(home), strength(away));
+    // Déroute : quand l'écart est très grand, l'équipe dominée s'effondre parfois (scores fleuves, V0.12).
+    let rout = |a: &Strength, b: &Strength, rng: &mut Stream| -> f64 {
+        let gap = (a.attack + a.mid + a.defense) / (b.attack + b.mid + b.defense).max(1.0);
+        if gap > 1.18 && rng.next_unit() < ((gap - 1.18) * 1.6).min(0.35) { 1.3 + rng.next_unit() * (gap - 1.0).min(0.8) * 1.6 } else { 1.0 }
+    };
+    let rout = (rout(&sh, &sa, rng), rout(&sa, &sh, rng));
     // Poste réellement occupé : un ailier aligné en pointe tire davantage qu'un arrière.
     let mut line_of: std::collections::BTreeMap<PlayerIdx, u8> = Default::default();
     for s in [home, away] {
@@ -171,7 +179,9 @@ pub fn play(
         for minute in from..=to {
             let ph = sh.mid / (sh.mid + sa.mid)
                 * (on_h.len() as f64 / (on_h.len() + on_a.len()) as f64 * 2.0);
-            let home_ball = rng.next_unit() < ph.clamp(0.25, 0.75);
+            let ph = ph.clamp(0.02, 0.98);
+            let ph = ph.powf(params::POSSESSION_GAP) / (ph.powf(params::POSSESSION_GAP) + (1.0 - ph).powf(params::POSSESSION_GAP));
+            let home_ball = rng.next_unit() < ph.clamp(0.18, 0.82);
             if home_ball {
                 poss.0 += 1
             } else {
@@ -182,12 +192,23 @@ pub fn play(
             } else {
                 (&sa, &sh, &*on_a, &*on_h, false)
             };
-            let ratio = att.attack / (att.attack + def.defense);
+            // Écart de niveau amplifié (V0.12) : une nette supériorité se traduit par bien plus d'occasions.
+            let (aa, dd) = (att.attack.powf(params::LEVEL_GAP), def.defense.max(1.0).powf(params::LEVEL_GAP));
+            let ratio = aa / (aa + dd);
+            // Un score déjà fleuve se calme ; aucune équipe ne dépasse 12 buts.
+            let (us, them) = if h { (res.hg, res.ag) } else { (res.ag, res.hg) };
+            let calm = if us >= params::MAX_MATCH_GOALS { 0.0 } else if us >= them + 5 { 0.55 } else { 1.0 };
+            let rout = calm * if h { rout.0 } else { rout.1 };
             let _x = (50.0 + ratio * 40.0) as u8;
             let y = rng.below(100) as u8;
-            if rng.next_unit() < 0.13 * ratio * 2.0 * wf {
+            if rng.next_unit() < (params::SHOT_RATE * ratio * 2.0 * wf * rout).min(0.6) {
                 let shooters: Vec<(PlayerIdx, f64)> = att_on
                     .iter()
+                    .filter(|&&p| {
+                        // Plafond de la saison : personne ne dépasse 60 buts en club.
+                        let here = res.events.iter().filter(|e| e.kind == "goal" && e.player == Some(p)).count() as u16;
+                        home.players[p].stats.goals + here < params::MAX_SEASON_GOALS
+                    })
                     .map(|&p| {
                         let pl = &home.players[p];
                         let w = play_of(p).0 * match line(p) {
@@ -197,7 +218,9 @@ pub fn play(
                             _ => 0.0,
                         };
                         let fk = if Some(p) == home_side_fk(home, away, h) { 1.3 } else { 1.0 };
-                        (p, w * pl.attrs[1] as f64 * fk)
+                        // Les grands finisseurs sont davantage servis (V0.12).
+                        let star = (pl.attrs[1].max(55) as f64 / 75.0).powi(2) * (1.0 + (pl.gen() as f64 - 82.0).max(0.0) * 0.07) * (1.0 + (pl.attrs[1] as f64 - 82.0).max(0.0) * 0.05);
+                        (p, w * 75.0 * star * fk)
                     })
                     .collect();
                 let Some(shooter) = weighted(rng, &shooters) else {
@@ -221,8 +244,8 @@ pub fn play(
                         .iter()
                         .copied()
                         .find(|&p| home.players[p].pos == Pos::G);
-                    let goal_p = 0.30 * (eff(sp, 1) / def.keeper.max(20.0)).powf(0.8);
-                    if rng.next_unit() < goal_p.clamp(0.12, 0.6) {
+                    let goal_p = 0.30 * (eff(sp, 1) / def.keeper.max(20.0)).powf(1.3) * rout.sqrt();
+                    if rng.next_unit() < goal_p.clamp(0.08, 0.75) {
                         if h {
                             res.hg += 1
                         } else {
@@ -415,27 +438,29 @@ pub fn play(
                     }
                 }
             }
-            // Remplacements tactiques : fatigue et score.
-            if (60..=80).contains(&minute) && minute % 10 == 0 {
-                for hs in [true, false] {
+            // Remplacements tactiques : les cinq changements sont toujours utilisés (V0.12), en trois fenêtres.
+            if let Some(goal) = match minute { 60 => Some(2u8), 70 => Some(4), 80 => Some(5), _ => None } {
+                for hs in [true, false, true, false, true, false, true, false, true, false] {
                     let (on, bench, n) = if hs {
                         (&mut *on_h, &mut bench_h, &mut subs.0)
                     } else {
                         (&mut *on_a, &mut bench_a, &mut subs.1)
                     };
-                    if *n >= 5 || bench.is_empty() || rng.next_unit() > 0.6 {
+                    if *n >= goal || bench.is_empty() {
                         continue;
                     }
                     let out = on
                         .iter()
                         .copied()
-                        .filter(|&p| home.players[p].pos != Pos::G)
-                        .min_by_key(|&p| (perf.get(&p).copied().unwrap_or(6.0) * 100.0) as i64);
+                        .filter(|&p| home.players[p].pos != Pos::G && minutes_in.get(&p).is_some_and(|m| m.0 == 0))
+                        // Les moins bons et les plus fatigués sortent d'abord.
+                        .min_by_key(|&p| (perf.get(&p).copied().unwrap_or(6.0) * 100.0) as i64 - home.players[p].fatigue as i64 * 2);
                     if let Some(out) = out {
                         let line = home.players[out].pos.line();
                         if let Some(bi) = bench
                             .iter()
                             .position(|&b| home.players[b].pos.line() == line)
+                            .or_else(|| bench.iter().position(|&b| home.players[b].pos != Pos::G))
                         {
                             let b = bench.remove(bi);
                             on.retain(|&q| q != out);

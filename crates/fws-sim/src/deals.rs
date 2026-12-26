@@ -139,6 +139,8 @@ impl World {
                 self.pay(c, amount, "sponsors", "Contrat de sponsoring signé");
                 format!("Sponsor accepté : {} versés.", Money(amount))
             }
+            "loan_accept" => self.loan_accept(arg)?,
+            "loan_refuse" => "Prêt refusé.".into(),
             "sponsor_refuse" => "Proposition déclinée.".into(),
             "ack" => "Pris en compte.".into(),
             _ => return Err("action inconnue".into()),
@@ -160,16 +162,18 @@ impl World {
     pub fn interested_among(&self, p: PlayerIdx, squads: &[Vec<PlayerIdx>]) -> Vec<ClubIdx> {
         let pl = &self.players[p];
         let value = self.market_value(p);
+        // Un joueur mis sur la liste des transferts attire davantage de clubs (V0.12).
+        let listed = self.listed.iter().any(|(q, _)| *q == p);
         let mut v: Vec<ClubIdx> = (0..self.clubs.len())
             .filter(|&c| self.clubs[c].country == "MIR" && !self.clubs[c].controlled && Some(c) != pl.club && self.clubs[c].transfer_ban_until <= self.day)
-            .filter(|&c| self.clubs[c].balance / 4 >= value)
+            .filter(|&c| self.clubs[c].balance / if listed { 3 } else { 4 } >= value)
             .filter(|&c| {
                 let weakest = squads[c].iter().filter(|&&q| self.players[q].pos.line() == pl.pos.line()).map(|&q| self.players[q].gen()).min().unwrap_or(0);
-                weakest + 3 < pl.gen()
+                weakest + if listed { 0 } else { 3 } < pl.gen()
             })
             .collect();
         v.sort_by_key(|&c| (std::cmp::Reverse(self.clubs[c].reputation), c));
-        v.truncate(3);
+        v.truncate(if listed { 6 } else { 3 });
         v
     }
 
@@ -183,7 +187,7 @@ impl World {
         let pl = &self.players[p];
         let Some(c) = pl.club else { return "libre" };
         if self.clubs[c].controlled {
-            return if self.listed.iter().any(|(q, _)| *q == p) { "transférable" } else { "sous contrat" };
+            return if self.listed.iter().any(|(q, _)| *q == p) { "transférable" } else if self.loan_listed.contains(&p) { "prêtable" } else { "sous contrat" };
         }
         let rank = rank(c);
         let age = pl.age(WorldDay(self.day));
@@ -531,7 +535,7 @@ impl World {
             let sq = self.squad(c);
             for p in sq {
                 let listed = self.listed.iter().find(|(q, _)| *q == p).map(|(_, a)| *a);
-                let chance = if listed.is_some() { 14 } else if self.rank_in(c, p) < 3 && self.players[p].gen() >= 60 { 1 } else { 0 };
+                let chance = if listed.is_some() { 30 } else if self.rank_in(c, p) < 3 && self.players[p].gen() >= 60 { 1 } else { 0 };
                 if chance == 0 || rng.below(100) >= chance || self.deals.iter().any(|d| d.player == p && d.selling && d.stage == STAGE_CLUBS) {
                     continue;
                 }

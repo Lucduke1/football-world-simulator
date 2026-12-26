@@ -12,7 +12,7 @@ impl World {
     fn youth_target(&self, c: ClubIdx, age: i32, rng: &mut Stream) -> (i32, u8) {
         let lo = params::generated_level_gen(self.level(c));
         let q = self.clubs[c].academy as i32;
-        let gen = lo - 6 + (q - 50) / 5 - (19 - age) * 3 + rng.below(9) as i32 - 4;
+        let gen = lo - 6 - generate::generated_malus(rng) + (q - 50) / 5 - (19 - age) * 3 + rng.below(9) as i32 - 4;
         let pot = (lo + 8 + (q - 50) / 3 + rng.below(13) as i32 - 2).max(gen + 3 + (19 - age) * 2);
         (gen.clamp(10, 90), pot.clamp(15, 99) as u8)
     }

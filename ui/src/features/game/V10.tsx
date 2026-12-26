@@ -159,6 +159,7 @@ export function Debts({ club }: { club: string }) {
   const d = st.data;
   if (!d) return st.error ? <Card wide title="Dettes"><p className="error">{st.error}</p></Card> : null;
   const repay = async (id: number) => { try { setMsg(await sim.debtRepay(club, id, Math.round(Number(amt[id])))); setAmt({ ...amt, [id]: "" }); } catch (e) { setMsg(String(e)); } setN((x) => x + 1); await refresh(); };
+  const plan = async (id: number, season: number, pct: number) => { try { setMsg(await sim.debtPlan(club, id, season, pct)); } catch (e) { setMsg(String(e)); } setN((x) => x + 1); await refresh(); };
   const hist = d.debts.flatMap((x: any) => x.history.map((h: any) => ({ ...h, creditor: x.creditor }))).sort((a: any, b: any) => (a.date < b.date ? 1 : -1));
   return (
     <>
@@ -168,6 +169,11 @@ export function Debts({ club }: { club: string }) {
         {msg && <p className="confirm">{msg}</p>}
         <Table rows={d.debts} empty="Aucune dette." cols={[{ head: "Créancier", cell: (x: any) => <><strong>{x.creditor}</strong><div className="snap-meta">{x.purpose}{x.from_file ? " · montant du fichier Excel" : " · estimation du jeu"}</div></> }, { head: "Origine", cell: (x: any) => eur(x.initial), className: "right" }, { head: "Reste", cell: (x: any) => <strong>{eur(x.remaining)}</strong>, className: "right" }, { head: "Taux", cell: (x: any) => `${x.rate.toLocaleString("fr-FR")} %` }, { head: "Mensualité", cell: (x: any) => `${eur(x.monthly)} + ${eur(x.next_interest)} d'intérêts`, className: "right" }, { head: "Fin", cell: (x: any) => x.remaining > 0 ? `${x.months_left} mois` : <span className="ok">soldée</span> }, { head: "Retards", cell: (x: any) => x.missed ? <span className="error">{x.missed}</span> : "0" },
           { head: "Remboursement anticipé", cell: (x: any) => d.can && x.remaining > 0 ? <span className="inline"><input style={{ width: 120 }} inputMode="numeric" placeholder="Montant (€)" value={amt[x.id] ?? ""} onChange={(e) => setAmt({ ...amt, [x.id]: e.target.value.replace(/\D/g, "") })} /><button className="btn" disabled={!Number(amt[x.id])} onClick={() => void repay(x.id)}>Rembourser</button></span> : null }]} />
+        {d.can && d.debts.some((x: any) => x.remaining > 0) && <>
+          <h3>Rembourser davantage certaines années</h3>
+          <p className="muted">Choisissez, saison par saison, combien de fois la mensualité normale est remboursée. Si le solde du club ne suffit pas un mois donné, la mensualité normale est prélevée.</p>
+          <Table rows={d.debts.filter((x: any) => x.remaining > 0)} cols={[{ head: "Créancier", cell: (x: any) => x.creditor }, ...[0, 1, 2, 3, 4].map((k) => ({ head: `${d.season + k}/${d.season + k + 1}`, cell: (x: any) => <select aria-label={`Remboursement ${d.season + k}`} value={x.plans.find((p: any) => p[0] === d.season + k)?.[1] ?? 100} onChange={(e) => void plan(x.id, d.season + k, Number(e.target.value))}>{[[100, "Normal"], [150, "× 1,5"], [200, "× 2"], [300, "× 3"], [500, "× 5"], [1000, "× 10"], [2000, "× 20"]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select> }))]} />
+        </>}
       </Card>
       <Card wide title="Historique des remboursements"><Table rows={hist.slice(0, 120)} empty="Aucun remboursement pour l'instant." cols={[{ head: "Date", cell: (h: any) => h.date }, { head: "Créancier", cell: (h: any) => h.creditor }, { head: "Capital", cell: (h: any) => eur(h.principal), className: "right" }, { head: "Intérêts", cell: (h: any) => eur(h.interest), className: "right" }, { head: "Type", cell: (h: any) => h.kind }]} /></Card>
     </>
@@ -370,5 +376,40 @@ export function PlayerWindow({ uid, onClose, manage }: { uid: string; onClose: (
           {tab === "gestion" && manage(d, st.reload)}
         </div></>}
     </div></div>
+  );
+}
+
+// ---------- Entraîneur (V0.12) ----------
+export function CoachPanel({ club, onChange }: { club: string; onChange?: () => void }) {
+  const { status, refresh } = useGame();
+  const [n, setN] = useState(0);
+  const [msg, setMsg] = useState("");
+  const [open, setOpen] = useState(false);
+  const st = useLoad(() => sim.coachState(club), [club, status?.date, n]);
+  const d = st.data;
+  if (!d) return null;
+  const act = async (f: () => Promise<string>) => { try { setMsg(await f()); } catch (e) { setMsg(String(e)); } setN((x) => x + 1); await refresh(); onChange?.(); };
+  return (
+    <Card wide title="Entraîneur">
+      <div className="stat-row"><Stat l="En poste" v={d.name} /><Stat l="Qualité" v={d.quality} /><Stat l="Dispositif" v={d.formation} /><Stat l="Indemnité de départ" v={eur(d.severance)} /></div>
+      {msg && <p className="confirm">{msg}</p>}
+      {d.can && <div className="form"><button className="btn primary" onClick={() => setOpen(!open)}>{open ? "Fermer la liste" : "Recruter un entraîneur"}</button>{!d.interim && <button className="btn" onClick={() => { if (confirm(`Licencier ${d.name} ? Indemnité : ${eur(d.severance)}.`)) void act(() => sim.coachFire(club)); }}>Licencier</button>}</div>}
+      {d.can && open && <><p className="muted">Recruter remplace l'entraîneur en poste : son indemnité s'ajoute à la prime de signature. La liste change chaque mois.</p>
+        <Table rows={d.market} cols={[{ head: "Entraîneur", cell: (x: any) => <strong>{x.name}</strong> }, { head: "Qualité", cell: (x: any) => x.quality }, { head: "Dispositif", cell: (x: any) => x.formation }, { head: "Prime", cell: (x: any) => eur(x.cost), className: "right" }, { head: "", cell: (x: any) => <button className="btn" onClick={() => void act(() => sim.coachHire(club, x.name))}>Recruter</button> }]} /></>}
+    </Card>
+  );
+}
+
+// ---------- Ballon d'Or mondial (V0.12) ----------
+export function BallonPanel({ years }: { years: any[] }) {
+  const [k, setK] = useState(0);
+  const list = years.slice().reverse();
+  const y = list[k];
+  return (
+    <Card wide title="Ballon d'Or mondial" actions={list.length > 1 ? <select aria-label="Saison du Ballon d'Or" value={k} onChange={(e) => setK(Number(e.target.value))}>{list.map((x, i) => <option key={x.season} value={i}>{x.season}/{x.season + 1}</option>)}</select> : undefined}>
+      {!y ? <p className="muted">Le top 10 mondial est établi à la fin de chaque saison, tous clubs confondus.</p> : <Table rows={y.top.map((r: any, i: number) => ({ ...r, i }))} cols={[
+        { head: "#", cell: (r: any) => r.i === 0 ? "🏆 1" : r.i + 1 }, { head: "Joueur", cell: (r: any) => <PlayerLink uid={r.player_uid}>{r.name}</PlayerLink> }, { head: "Club", cell: (r: any) => r.club }, { head: "Poste", cell: (r: any) => r.pos }, { head: "GEN", cell: (r: any) => r.gen }, { head: "Statistiques", cell: (r: any) => r.stats }, { head: "Titres", cell: (r: any) => r.reason },
+      ]} />}
+    </Card>
   );
 }

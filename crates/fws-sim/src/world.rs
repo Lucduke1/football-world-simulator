@@ -83,6 +83,21 @@ pub struct World {
     /// Engagés de Miréva pour la saison suivante (LDC, EL, ECL), fixés en fin de saison.
     #[serde(default)]
     pub euro_next: Vec<Vec<ClubIdx>>,
+    /// V0.12 : liste des prêts, entraîneurs, plans de remboursement, SuperCoupe de l'UEFA, Ballon d'Or mondial.
+    #[serde(default)]
+    pub loan_listed: Vec<PlayerIdx>,
+    #[serde(default)]
+    pub free_coaches: Vec<crate::club_life::CoachOffer>,
+    #[serde(default)]
+    pub interim: Vec<ClubIdx>,
+    #[serde(default)]
+    pub debt_plans: Vec<crate::club_life::DebtPlan>,
+    #[serde(default)]
+    pub uefa_next: Option<(ClubIdx, ClubIdx)>,
+    #[serde(default)]
+    pub uefa_supercup: Vec<(i32, String, String, String)>,
+    #[serde(default)]
+    pub ballon: Vec<crate::club_life::BallonYear>,
     /// Version des données (0 = partie antérieure à la V0.10).
     #[serde(default)]
     pub version: u32,
@@ -176,7 +191,13 @@ impl World {
     }
 
     pub fn new(seed: u64, pyramid: Pyramid, clubs: &[InitClub], players: &[InitPlayer]) -> World {
-        let mut b = generate::build(seed, &pyramid, clubs, players, 2027);
+        World::new_with(seed, pyramid, clubs, players, false)
+    }
+
+    /// Nouvelle partie ; `kings` active la base de la King's League fournie par l'utilisateur.
+    pub fn new_with(seed: u64, pyramid: Pyramid, clubs: &[InitClub], players: &[InitPlayer], kings: bool) -> World {
+        let (kc, kp) = if kings { crate::kings::prepare(clubs, players) } else { (clubs.to_vec(), players.to_vec()) };
+        let mut b = generate::build(seed, &pyramid, &kc, &kp, 2027, kings);
         crate::world_base::add_to(&mut b.clubs, &mut b.players, 2027);
         let mut notes = vec![];
         if b.unattached_official > 0 {
@@ -218,6 +239,13 @@ impl World {
             euro_quotas: vec![],
             euro: vec![],
             euro_next: vec![],
+            loan_listed: vec![],
+            free_coaches: vec![],
+            interim: vec![],
+            debt_plans: vec![],
+            uefa_next: None,
+            uefa_supercup: vec![],
+            ballon: vec![],
             version: 1,
             mandates: vec![],
             cases: vec![],
@@ -230,6 +258,9 @@ impl World {
         };
         w.init_academies();
         w.upgrade();
+        if kings {
+            w.kings_honours();
+        }
         // Solde de départ inscrit au journal, pour que la somme du journal égale toujours le solde (§108).
         for c in (0..w.clubs.len()).filter(|&c| w.clubs[c].country == "MIR").collect::<Vec<_>>() {
             let start = std::mem::take(&mut w.clubs[c].balance);
@@ -350,6 +381,7 @@ impl World {
         self.comp_goals.clear();
         self.euro_setup();
         self.intl_setup();
+        self.schedule_uefa_supercup();
     }
 
     /// Tirage du tour suivant de la coupe (512 clubs : 8 tours aller-retour + finale, D-36).
@@ -562,6 +594,7 @@ impl World {
         }
         self.intl_tick();
         self.deals_tick();
+        self.loans_tick();
         self.cases_tick();
         if weekday(d) == 5 && !matches!(civ.month, 6 | 7) {
             self.youth_matchday();
@@ -631,7 +664,7 @@ impl World {
     fn play_fixture(&mut self, i: usize) {
         let f = self.fixtures[i].clone();
         let mut rng = WorldSeed(self.seed).stream(&format!("match/{}/{}", self.season, f.id));
-        let (hr, ar) = (self.resolved_lineup(f.home, f.day), self.resolved_lineup(f.away, f.day));
+        let (hr, ar) = (self.match_lineup(f.home, f.away, &f), self.match_lineup(f.away, f.home, &f));
         let (hx, hb, ax, ab) = (hr.xi.clone(), hr.bench.clone(), ar.xi.clone(), ar.bench.clone());
         let (knockout, agg) = match &f.comp {
             Competition::Cup { leg: 2, .. } | Competition::Playoff { leg: 2, .. } => {
@@ -641,7 +674,7 @@ impl World {
                     .and_then(|x| x.result.as_ref().map(|r| (r.ag, r.hg)));
                 (true, first)
             }
-            Competition::Cup { round: 9, .. } | Competition::Euro { stage: 5, .. } | Competition::SuperCup | Competition::Intl { ko: true, .. } => (true, None),
+            Competition::Cup { round: 9, .. } | Competition::Euro { stage: 5, .. } | Competition::SuperCup | Competition::UefaSuperCup | Competition::Intl { ko: true, .. } => (true, None),
             Competition::Euro { stage, leg: 2, .. } if *stage > 0 => {
                 let first = f
                     .tie_with
@@ -653,7 +686,7 @@ impl World {
         };
         let intl = matches!(f.comp, Competition::Intl { .. });
         let neutral = match &f.comp {
-            Competition::Cup { round: 9, .. } | Competition::Euro { stage: 5, .. } | Competition::SuperCup => true,
+            Competition::Cup { round: 9, .. } | Competition::Euro { stage: 5, .. } | Competition::SuperCup | Competition::UefaSuperCup => true,
             Competition::Intl { key, .. } => matches!(key.as_str(), "euro" | "cdm" | "copa" | "can") || (key == "ldn" && f.day >= season_dates(self.season).intl_final),
             _ => false,
         };
@@ -733,6 +766,7 @@ impl World {
             Competition::Cup { .. } => Some("cup".to_string()),
             Competition::Euro { cup, .. } => Some(format!("euro{cup}")),
             Competition::SuperCup => Some("supercup".into()),
+            Competition::UefaSuperCup => Some("uefa-supercup".into()),
             Competition::Intl { key, .. } => Some(format!("intl-{key}")),
             _ => None,
         };
@@ -838,6 +872,9 @@ impl World {
         }
         if matches!(played.comp, Competition::SuperCup) {
             self.finish_supercup(&played);
+        }
+        if matches!(played.comp, Competition::UefaSuperCup) {
+            self.finish_uefa_supercup(&played);
         }
         // Coupe : qualification.
         if let Competition::Cup { round, leg } = self.fixtures[i].comp.clone() {
@@ -1051,6 +1088,7 @@ impl World {
     /// Fin de saison : propositions sportives, en attente de validation MFA (décision obligatoire, §14).
     fn end_season(&mut self) {
         self.prepare_ceremony();
+        self.world_ballon();
         self.send_mail(&["mfa"], None, "Compétitions", &format!("Rapport de fin de saison {}", self.season), "Les classements sont arrêtés : les propositions de promotions et de relégations attendent votre validation.", vec![crate::deals::MailAct { label: "Ouvrir le centre MFA".into(), kind: "page".into(), arg: "mfa".into() }]);
         for c in 0..self.clubs.len() {
             if self.clubs[c].controlled && self.clubs[c].kind == 0 {
@@ -1060,11 +1098,11 @@ impl World {
                 self.send_mail(&["president", "sporting_director", "coach"], Some(c), "Administratif", &format!("Rapport de fin de saison : {n}"), &format!("{n} termine {rank}e sur {}. Solde du club : {}.", t.len(), fws_core::Money(self.clubs[c].balance)), vec![crate::deals::MailAct { label: "Voir les finances".into(), kind: "page".into(), arg: "finances".into() }]);
             }
         }
-        // Engagés européens de Miréva pour la saison suivante : King's League 1-2 LDC, 3-5 Europa League, 6 Conférence League.
+        // Engagés européens de Miréva pour la saison suivante : King's League 1-3 LDC, 4-5 Europa League, 6 Conférence League.
         if let Some(d) = self.pyramid.divisions.iter().find(|d| d.level == 1).map(|d| d.id.clone()) {
             let t: Vec<ClubIdx> = self.standings(&d, "A").iter().map(|r| r.club).collect();
             if t.len() >= 6 {
-                self.euro_next = vec![t[0..2].to_vec(), t[2..5].to_vec(), t[5..6].to_vec()];
+                self.euro_next = vec![t[0..3].to_vec(), t[3..5].to_vec(), t[5..6].to_vec()];
             }
         }
         let (rankings, stats) = self.rankings();
@@ -1243,7 +1281,10 @@ impl World {
             self.players[p].suspended = 0;
             if let Some(c) = self.players[p].club {
                 if self.players[p].contract_end_year <= self.season {
-                    let keep = !self.clubs[c].controlled && (age < 33 && rng.below(100) < 75);
+                    let roll = rng.below(1000);
+                    // Un joueur de 85 GEN ou plus n'arrive presque jamais libre (V0.12).
+                    let star = self.players[p].gen() >= 85 && roll < 990;
+                    let keep = !self.clubs[c].controlled && (star || (age < 33 && roll < 750));
                     if keep || self.clubs[c].controlled {
                         self.players[p].contract_end_year = self.season
                             + 1
@@ -1272,7 +1313,7 @@ impl World {
                 let pos = self.needed_pos(&sq);
                 let floor = self.gen_floor(c);
                 let free = (0..self.players.len())
-                    .filter(|&p| self.players[p].club.is_none() && !self.players[p].retired && self.players[p].pos == pos && self.players[p].gen() as i32 <= floor + 18)
+                    .filter(|&p| self.players[p].club.is_none() && !self.players[p].retired && self.players[p].pos == pos && (self.players[p].gen() as i32 <= floor + 18 || (self.players[p].gen() >= 85 && self.level(c) == 1)))
                     .max_by_key(|&p| {
                         (
                             self.players[p].gen(),
@@ -1314,6 +1355,7 @@ impl World {
         }
         self.mark_season_start();
         self.choose_formations();
+        self.ai_debt_plans();
         self.schedule_season();
         self.news(
             "Institutions",
@@ -1329,6 +1371,8 @@ impl World {
 
     fn ai_transfers(&mut self) {
         let mut rng = WorldSeed(self.seed).stream(&format!("transfers/{}", self.day));
+        // Un club ne vend plus quand son effectif devient trop court (V0.12).
+        let mut size: Vec<usize> = self.squads().iter().map(|s| s.len()).collect();
         for c in 0..self.clubs.len() {
             if self.clubs[c].controlled
                 || self.clubs[c].country != "MIR"
@@ -1359,7 +1403,7 @@ impl World {
                         && pl.team == 0
                         && pl
                             .club
-                            .map(|o| o != c && !self.clubs[o].controlled && self.clubs[o].country == "MIR" && self.level(o) >= lvl)
+                            .map(|o| o != c && size[o] > 21 && !self.clubs[o].controlled && self.clubs[o].country == "MIR" && self.level(o) >= lvl)
                             .unwrap_or(true)
                         && self.market_value(p) <= budget
                 })
@@ -1371,7 +1415,13 @@ impl World {
                 });
             if let Some(p) = target {
                 let fee = self.market_value(p);
-                let _ = self.execute_transfer(p, c, fee, "transfert");
+                let from = self.players[p].club;
+                if self.execute_transfer(p, c, fee, "transfert").is_ok() {
+                    size[c] += 1;
+                    if let Some(o) = from {
+                        size[o] -= 1;
+                    }
+                }
             }
         }
     }

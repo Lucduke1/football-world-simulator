@@ -20,6 +20,11 @@ export function Launcher({ info, role, onEnter, refresh }: Props) {
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("Ma carrière");
   const [seed, setSeed] = useState("2027");
+  // Base de la King's League : active par défaut dans une nouvelle partie ; pour une base importée, elle ne remplace rien sans accord.
+  const [kings, setKings] = useState(() => localStorage.getItem("fws-kings") !== "0");
+  const [kingsImport, setKingsImport] = useState(false);
+  const chooseKings = (on: boolean) => { setKings(on); try { localStorage.setItem("fws-kings", on ? "1" : "0"); } catch { /* stockage indisponible */ } };
+  const kingsBox = <label className="field" style={{ display: "flex", gap: 10, alignItems: "flex-start" }}><input type="checkbox" checked={kings} onChange={(e) => chooseKings(e.target.checked)} style={{ width: "auto", marginTop: 3 }} /><span><strong>Base King's League d'Osiris</strong><br /><small className="muted">Les 20 clubs et leurs 439 joueurs, avec leurs GEN, budgets, dettes et contrats. Décochez pour une King's League entièrement générée.</small></span></label>;
   const [list, setList] = useState<[string, string][]>([]);
   const [nations, setNations] = useState<[string, string][]>([]);
   const [clubs, setClubs] = useState<ClubRow[]>([]);
@@ -33,7 +38,7 @@ export function Launcher({ info, role, onEnter, refresh }: Props) {
 
   const startNew = () => run(async () => {
     await api.createWorld(name.trim(), seedNum);
-    await sim.start();
+    await sim.start(kings);
     await refresh();
     await preparePick();
   });
@@ -107,6 +112,7 @@ export function Launcher({ info, role, onEnter, refresh }: Props) {
               <label className="field"><span>Nom de la partie</span><input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></label>
               <label className="field"><span>Graine (aléatoire reproductible)</span><input value={seed} inputMode="numeric" onChange={(e) => setSeed(e.target.value)} /></label>
             </div>
+            {kingsBox}
             <p className="muted">Une partie est un fichier distinct de la base : en créer une nouvelle n'écrase jamais une ancienne carrière (un nom déjà pris est refusé).</p>
             {msgEl}
             <button className="btn primary" disabled={!isTauri() || busy || !valid} onClick={() => void startNew()}>{busy ? "Création en cours…" : "Créer et choisir mes responsabilités"}</button>
@@ -153,7 +159,7 @@ export function Launcher({ info, role, onEnter, refresh }: Props) {
             <div className="row-between">{back}</div>
             <p className="muted">Importez un fichier Excel/CSV/JSON : l'aperçu, la compatibilité et les erreurs s'affichent avant toute création. Le résultat est une <strong>nouvelle</strong> partie ; vos carrières existantes ne sont jamais modifiées.</p>
             <ImportPage world={info?.world ?? null} role={role} onChange={async () => { await refresh(); await loadClubs().catch(() => {}); }} />
-            {info?.world && <section className="card"><div className="row-between"><span>Partie créée : <strong>{info.world.name}</strong></span><button className="btn primary" disabled={busy} onClick={() => void run(async () => { await sim.start(); await refresh(); await preparePick(); })}>Démarrer une partie avec cette base</button></div>{msgEl}</section>}
+            {info?.world && <section className="card"><label style={{ display: "flex", gap: 10, marginBottom: 12 }}><input type="checkbox" checked={kingsImport} onChange={(e) => setKingsImport(e.target.checked)} style={{ width: "auto" }} /><span>Remplacer les effectifs de King's League du fichier par la base intégrée au jeu</span></label><div className="row-between"><span>Partie créée : <strong>{info.world.name}</strong></span><button className="btn primary" disabled={busy} onClick={() => void run(async () => { await sim.start(kingsImport); await refresh(); await preparePick(); })}>Démarrer une partie avec cette base</button></div>{msgEl}</section>}
           </>
         )}
 
@@ -161,6 +167,8 @@ export function Launcher({ info, role, onEnter, refresh }: Props) {
           <section className="card">
             <div className="row-between"><h2>Options</h2>{back}</div>
             <ModePicker />
+            <h3>Base de données des nouvelles parties</h3>
+            {kingsBox}
             <dl className="facts"><dt>Version du jeu</dt><dd>{info?.version}</dd><dt>Dossier des parties</dt><dd className="mono">{info?.worlds_dir}</dd><dt>Bacs à sable</dt><dd className="mono">{info?.sandboxes_dir}</dd><dt>Journal</dt><dd className="mono">{info?.log_path}</dd></dl>
             <div className="form">
               <button className="btn" onClick={() => onEnter({ page: "parametres" })}>Paramètres</button>

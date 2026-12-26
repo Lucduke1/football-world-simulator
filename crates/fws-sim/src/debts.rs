@@ -103,7 +103,7 @@ impl World {
                     continue;
                 }
                 let interest = d.next_interest();
-                let principal = d.monthly.min(d.remaining);
+                let principal = self.debt_principal(c, &d);
                 let mut kind = "échéance";
                 if self.clubs[c].balance >= interest + principal {
                     self.pay(c, -interest, "interets_dette", &format!("Intérêts : {}", d.creditor));

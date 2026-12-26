@@ -57,7 +57,7 @@ pub const MAX_CONTRACT_YEARS: i32 = 6;
 pub const RETIREMENT_PROPOSAL_AGE: i32 = 42;
 
 /// Clubs de Miréva engagés en Europe pour la saison 2027-2028 (décision de l'utilisateur).
-pub const EURO_2027: [&[&str]; 3] = [&["Impérial", "Immortal"], &["Origin", "Valiant", "Paradise"], &["Eternal"]];
+pub const EURO_2027: [&[&str]; 3] = [&["Immortal", "Impérial", "Valiant"], &["Paradise", "Origin"], &["Excelsior"]];
 /// Taille de la phase de ligue de chaque coupe d'Europe (format réel depuis 2024 : 36 clubs).
 pub const EURO_SIZE: [usize; 3] = [36, 36, 36];
 /// Places réservées aux meilleurs clubs fictifs (voie des champions) en Ligue des Champions et en Europa League.
@@ -77,3 +77,18 @@ pub fn academy_base(level: u8) -> i32 {
 pub fn academy_point_cost(level: u8) -> i64 {
     [0, 3_000_000, 1_500_000, 800_000, 400_000, 200_000, 120_000, 60_000, 40_000, 25_000][level as usize]
 }
+
+// ---------- V0.12 ----------
+/// Poids de l'écart de niveau entre l'attaque et la défense adverse (1 = V0.11), PROVISOIRE.
+pub const LEVEL_GAP: f64 = 3.2;
+pub const POSSESSION_GAP: f64 = 1.8;
+/// Probabilité de base d'un tir par minute de possession.
+pub const SHOT_RATE: f64 = 0.165;
+/// Plus large score possible pour une équipe (« parfois jusqu'à 12-0 »).
+pub const MAX_MATCH_GOALS: u8 = 12;
+/// Plafond de buts d'un joueur en club sur une saison (décision de l'utilisateur).
+pub const MAX_SEASON_GOALS: u16 = 60;
+/// Affiche de la SuperCoupe de l'UEFA 2027 (décision de l'utilisateur).
+pub const UEFA_SUPERCUP_2027: (&str, &str) = ("Valiant", "Bayern Munich");
+/// SuperCoupe de l'UEFA : primes PROVISOIRES du vainqueur et du finaliste, en euros.
+pub const UEFA_SUPERCUP_PRIZE: (i64, i64) = (5_000_000, 4_000_000);

@@ -5,7 +5,7 @@ import { useMode } from "../../theme/mode";
 import { hueOf, Stadium } from "../../theme/art";
 import { useGame } from "./nav";
 import { AwardsList } from "./Deals";
-import { Cup, ClubEleven, Debts, EuroExtra, Pitch, PlayerCard, PlayerLink, eur } from "./V10";
+import { Cup, ClubEleven, Debts, EuroExtra, Pitch, PlayerCard, PlayerLink, eur, BallonPanel, CoachPanel } from "./V10";
 
 export const NotStarted = () => {
   const { go } = useGame();
@@ -44,7 +44,7 @@ export function Dashboard() {
     return (
       <Card wide title="Lancer la simulation">
         <p>Le monde ouvert n'est pas encore simulé. Le lancement place les clubs et joueurs importés, puis complète la pyramide de 512 clubs avec des clubs et joueurs <strong>générés, marqués comme tels</strong>.</p>
-        <button className="btn primary" disabled={busy} onClick={async () => { setBusy(true); try { await sim.start(); await refresh(); setMsg({ ok: true, text: "Simulation lancée." }); } catch (e) { setMsg({ ok: false, text: String(e) }); } setBusy(false); }}>{busy ? "Création du monde…" : "Lancer la simulation"}</button>
+        <button className="btn primary" disabled={busy} onClick={async () => { setBusy(true); try { await sim.start(localStorage.getItem("fws-kings") !== "0"); await refresh(); setMsg({ ok: true, text: "Simulation lancée." }); } catch (e) { setMsg({ ok: false, text: String(e) }); } setBusy(false); }}>{busy ? "Création du monde…" : "Lancer la simulation"}</button>
         <Msg m={msg} />
       </Card>
     );
@@ -282,6 +282,7 @@ export function Clubs({ param }: { param?: string }) {
           )}
           <Msg m={msg} />
         </Card>
+        {pres || status.mandates.some((m) => m.entity === uid && m.role === "sporting_director") ? <CoachPanel club={d.club.uid} onChange={det.reload} /> : null}
         <ClubEleven club={d.club.uid} />
         <Card title="En bref"><div className="stat-row">
           <div className="stat"><small>Effectif</small><b>{d.squad.length}</b></div><div className="stat"><small>GEN moyen</small><b>{d.club.avg_gen}</b></div>
@@ -294,7 +295,7 @@ export function Clubs({ param }: { param?: string }) {
             { head: "Âge", cell: (p) => p.age }, { head: "GEN", cell: (p) => <Gen v={p.gen} /> }, { head: "Pot.", cell: (p) => p.potential }, { head: "MJ", cell: (p) => p.apps }, { head: "Buts", cell: (p) => p.goals }, { head: "Salaire", cell: (p) => p.wage }, { head: "Contrat", cell: (p) => p.contract_end },
           ]} />
         </Card>
-        <Card title="Palmarès du club">{hon.data?.honours.length ? <ul>{hon.data.honours.slice().reverse().map((h: any, i: number) => <li key={i}>{h[0]}/{h[0] + 1} : {h[1]}</li>)}</ul> : <p className="muted">Aucun titre enregistré depuis la V0.10.</p>}</Card>
+        <Card title="Palmarès du club">{hon.data?.honours.length ? <ul>{hon.data.honours.slice().reverse().map((h: any, i: number) => <li key={i}>{h[0] ? `${h[0]}/${h[0] + 1}` : "Avant 2027/2028"} : {h[1]}</li>)}</ul> : <p className="muted">Aucun titre enregistré depuis la V0.10.</p>}</Card>
         <Card title="Finances (totaux)"><Table rows={d.totals} cols={[{ head: "Nature", cell: (t) => KIND[t[0]] ?? t[0] }, { head: "Total", cell: (t) => t[1], className: "right" }]} /></Card>
         <Card title="Dernières opérations"><Table rows={d.ledger.slice(0, 20)} cols={[{ head: "Date", cell: (l) => l.date }, { head: "Libellé", cell: (l) => l.label }, { head: "Montant", cell: (l) => <span className={l.amount < 0 ? "error" : "ok"}>{eur(l.amount)}</span>, className: "right" }]} /></Card>
         <AwardsList kind="club" uid={d.club.uid} />
@@ -573,7 +574,12 @@ export function Europe() {
   if (!status?.started) return <NotStarted />;
   const cups: any[] = st.data?.cups ?? [];
   const c = cups[cup];
-  return (
+  const sc = st.data?.supercup;
+  return (<>
+    {(sc || (st.data?.supercups ?? []).length > 0) && <Card wide title="SuperCoupe de l'UEFA">
+      {sc && <p><strong>{sc.home}</strong> – <strong>{sc.away}</strong> · {sc.date}{sc.score ? <> · <strong>{sc.score[0]}-{sc.score[1]}</strong>{sc.score[2] ? ` (${sc.score[2][0]}-${sc.score[2][1]} t.a.b.)` : ""}</> : " · à jouer"}</p>}
+      {(st.data?.supercups ?? []).map((x: any) => <p key={x[0]} className="muted">{x[0]} : {x[1]} vainqueur de {x[2]} ({x[3]})</p>)}
+    </Card>}
     <Card wide title="Coupes d'Europe">
       <div className="form">{cups.map((x, i) => <button key={x.cup} className={"btn" + (i === cup ? " primary" : "")} onClick={() => setCup(i)}>{x.name}</button>)}</div>
       {!c ? <p className="muted">Aucune compétition européenne cette saison.</p> : <>
@@ -589,7 +595,8 @@ export function Europe() {
         <EuroExtra key={c.cup} x={c.extra} />
       </>}
     </Card>
-  );
+    <BallonPanel years={st.data?.ballon ?? []} />
+  </>);
 }
 
 // ---------- Centre de formation ----------

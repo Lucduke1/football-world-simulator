@@ -62,3 +62,11 @@ Ouvertes : D-02, D-05, D-08, D-10 à D-18, D-20, D-22, D-24 à D-27, D-29, D-30,
 - D-50 : sur une nouvelle partie, le troisième avant-centre d'un effectif devient ailier, GEN conservé ; les parties existantes ne sont pas modifiées.
 - D-51 : les clubs fictifs reçoivent des places réservées en Ligue des Champions et en Europa League (voie des champions).
 - D-52 : SuperCoupe après la dernière compétition de clubs ; en cas de doublé, le champion affronte le finaliste de la Coupe.
+
+## V0.12 (2026-12-26 ; hypothèses à valider)
+- D-53 : le texte de l'utilisateur prime (effectifs exacts de ses 5 clubs), puis son fichier Osiris Saison 1 (6 clubs), puis le fichier Mireva (9 autres clubs de King's League).
+- D-54 : John Stones, Christian Mawissa, Antony, Yarek, Arthur Vermeeren, Josko Gvardiol, Reece James et Rayan Cherki n'avaient ni date de naissance ni nationalité : ajoutées de mémoire. Celles de Victor Chanteclerc et d'autres joueurs non renseignés restent vides ou estimées (25 ans).
+- D-55 : contrats déjà expirés dans les fichiers : durée tirée par le jeu.
+- D-56 : joueurs générés : -2 ou -3 de GEN, y compris dans les centres de formation.
+- D-57 : barèmes provisoires des écarts de niveau, primes de signature, remboursement renforcé, SuperCoupe de l'UEFA et classement du Ballon d'Or mondial (attribué automatiquement).
+- D-58 : « 85+ très rares parmi les agents libres » : leur contrat est presque toujours prolongé et les clubs de l'élite les recrutent.

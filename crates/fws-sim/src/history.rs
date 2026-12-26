@@ -186,14 +186,15 @@ impl World {
 
     /// Le « Ballon d'Or de Miréva » n'existe plus : cérémonies, palmarès et messages en sont débarrassés.
     fn purge_ballon(&mut self) {
-        let is = |s: &str| s.contains("Ballon d'Or");
+        // Le Ballon d'Or mondial (V0.12) n'est pas concerné.
+        let is = |s: &str| s.contains("Ballon d'Or") && !s.contains(crate::club_life::BALLON);
         if let Some(c) = self.ceremony.as_mut() {
             c.awards.retain(|a| a.key != "ballon" && !is(&a.name));
         }
         self.award_history.retain(|a| !is(&a.award));
         self.mails.retain(|m| !is(&m.subject) && !is(&m.body));
         for p in self.players.iter_mut() {
-            p.titles.retain(|t| !t.1.contains("Ballon d'Or"));
+            p.titles.retain(|t| !is(&t.1));
         }
     }
 
@@ -209,7 +210,7 @@ impl World {
             }
         }
         for (_, sq) in by {
-            let mut bu: Vec<PlayerIdx> = sq.iter().copied().filter(|&p| self.players[p].pos == Pos::BU && !self.players[p].uid.starts_with("CAREER")).collect();
+            let mut bu: Vec<PlayerIdx> = sq.iter().copied().filter(|&p| self.players[p].pos == Pos::BU && !self.players[p].uid.starts_with("CAREER") && !self.players[p].uid.starts_with(crate::kings::PREFIX)).collect();
             bu.sort_by_key(|&p| (std::cmp::Reverse(self.players[p].gen()), self.players[p].uid.clone()));
             for &p in bu.iter().skip(2) {
                 let n = |x: Pos| sq.iter().filter(|&&q| self.players[q].pos == x).count();

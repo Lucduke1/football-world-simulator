@@ -103,13 +103,13 @@ pub fn debts_state(state: State<AppState>, club_uid: String) -> CmdResult<Value>
         let c = club_idx(w, &club_uid)?;
         let v = &w.clubs[c].debts;
         let sum = |f: &dyn Fn(&fws_sim::debts::Debt) -> i64| v.iter().map(f).sum::<i64>();
-        Ok(json!({ "club": w.clubs[c].name, "can": w.can(c, &["president"]), "balance": w.clubs[c].balance, "next_due": w.next_due(),
+        Ok(json!({ "club": w.clubs[c].name, "season": w.season, "can": w.can(c, &["president"]), "balance": w.clubs[c].balance, "next_due": w.next_due(),
             "initial": sum(&|d| d.initial), "remaining": sum(&|d| d.remaining), "paid": sum(&|d| d.paid_principal), "interest": sum(&|d| d.paid_interest),
             "monthly": v.iter().filter(|d| d.remaining > 0).map(|d| d.monthly.min(d.remaining) + d.next_interest()).sum::<i64>(),
             "monthly_revenue": fws_sim::debts::monthly_revenue(w, c),
             "debts": v.iter().map(|x| json!({ "id": x.id, "creditor": x.creditor, "purpose": x.purpose, "initial": x.initial, "remaining": x.remaining, "rate": x.rate_bp as f64 / 100.0,
                 "monthly": if x.remaining > 0 { x.monthly.min(x.remaining) } else { 0 }, "next_interest": x.next_interest(), "months_left": x.months_left(), "start": d(x.start),
-                "paid": x.paid_principal, "interest": x.paid_interest, "missed": x.missed, "from_file": x.from_file,
+                "paid": x.paid_principal, "interest": x.paid_interest, "missed": x.missed, "plans": w.debt_plans.iter().filter(|p| p.club == c && p.debt == x.id && p.season >= w.season).map(|p| json!([p.season, p.percent])).collect::<Vec<_>>(), "from_file": x.from_file,
                 "history": x.history.iter().rev().map(|h| json!({ "date": d(h.day), "principal": h.principal, "interest": h.interest, "kind": h.kind })).collect::<Vec<_>>() })).collect::<Vec<_>>() }))
     })?
 }
@@ -288,4 +288,32 @@ pub fn club_honours(state: State<AppState>, uid: String) -> CmdResult<Value> {
 
 pub fn status_mandates(w: &World) -> Vec<Value> {
     mandates_json(w)
+}
+
+// ---------- V0.12 : entraîneur, liste des prêts, années de remboursement renforcé ----------
+const CLUB_BOSS: [&str; 2] = ["president", "sporting_director"];
+
+#[tauri::command]
+pub fn coach_state(state: State<AppState>, club_uid: String) -> CmdResult<Value> {
+    with_sim(&state, |w| {
+        let c = club_idx(w, &club_uid)?;
+        Ok(json!({ "name": w.clubs[c].coach.name, "quality": w.clubs[c].coach.quality, "formation": w.clubs[c].formation, "interim": w.interim.contains(&c), "can": w.can(c, &CLUB_BOSS),
+            "severance": w.coach_severance(c), "market": w.coach_market(c) }))
+    })?
+}
+#[tauri::command]
+pub fn coach_fire(state: State<AppState>, club_uid: String) -> CmdResult<String> {
+    mutate(&state, |w| { let c = club_idx(w, &club_uid)?; w.need(c, &CLUB_BOSS)?; w.fire_coach(c) })
+}
+#[tauri::command]
+pub fn coach_hire(state: State<AppState>, club_uid: String, name: String) -> CmdResult<String> {
+    mutate(&state, |w| { let c = club_idx(w, &club_uid)?; w.need(c, &CLUB_BOSS)?; w.hire_coach(c, &name) })
+}
+#[tauri::command]
+pub fn list_loan(state: State<AppState>, player_uid: String, on: bool) -> CmdResult<String> {
+    mutate(&state, |w| { let p = player_idx(w, &player_uid)?; w.need(w.players[p].club.ok_or("joueur sans club")?, &CLUB_BOSS)?; w.list_loan(p, on) })
+}
+#[tauri::command]
+pub fn debt_plan(state: State<AppState>, club_uid: String, id: u32, season: i32, percent: i64) -> CmdResult<String> {
+    mutate(&state, |w| { let c = club_idx(w, &club_uid)?; w.need(c, &["president"])?; w.set_debt_plan(c, id, season, percent) })
 }
