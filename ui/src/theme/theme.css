@@ -259,3 +259,13 @@ tr.mine td { background: rgba(46, 230, 197, .07); }
 .grid > .card:not(.wide) .table.compact th, .grid > .card:not(.wide) .table.compact td { padding: 0 6px; font-size: 12.5px; }
 .score { min-width: 34px; }
 @media (max-width: 1500px) { .topbar-role > span { display: none; } .topbar-role select { max-width: 210px; } .topbar { gap: 10px; padding: 10px 18px; } .topbar .time .btn { padding: 6px 9px; } }
+
+/* V0.13 : joueurs de la 2D et fenêtre de choix du match. */
+.pitch .dot { transition: transform .3s linear; }
+.pitch .dot circle { stroke: #fff; stroke-width: .35; }
+.pitch .dot.home circle { fill: #e23b3b; }
+.pitch .dot.away circle { fill: #2f6fe0; }
+.pitch .dot text { fill: #fff; font-size: 2.3px; text-anchor: middle; paint-order: stroke; stroke: rgba(0,0,0,.65); stroke-width: .5px; }
+.pitch .ball { transition: transform .25s linear; }
+.modal-back { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.65); display: grid; place-items: center; }
+.modal-back .choice { width: min(460px, 92vw); }

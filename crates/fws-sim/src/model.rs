@@ -485,6 +485,9 @@ pub struct MatchResult {
     pub events: Vec<MatchEvent>,
     pub attendance: u32,
     pub weather: String,
+    /// Titulaires des deux équipes (joueur, position x, y du dispositif), pour la 2D (V0.13).
+    #[serde(default)]
+    pub lineups: Vec<Vec<(PlayerIdx, u8, u8)>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

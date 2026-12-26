@@ -74,3 +74,5 @@ Ouvertes : D-02, D-05, D-08, D-10 à D-18, D-20, D-22, D-24 à D-27, D-29, D-30,
 ## V0.13 (2026-12-26)
 - Demande de l'utilisateur : Axel Sombret (77/86) et Assan Ouédraogo (78/87) à Immortal ; suspension de 3 matchs au maximum ; contrats d'au moins deux ans hors championnat de Miréva ; recrutement par les clubs européens.
 - D-59 (à valider) : « hors championnat mirévien » = les clubs étrangers ; -3 de GEN à leurs joueurs ; blessures 0,0010 par minute, 3 à 26 jours.
+
+- Prochain match : choix entre simuler et regarder en 2D, avec réglage de la composition avant le coup d'envoi (V0.13). La 2D rejoue le match calculé : pas de changement de tactique en cours de match.

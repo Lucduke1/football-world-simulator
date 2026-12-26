@@ -156,6 +156,7 @@ pub fn play(
         .map(|&p| (p, (0u8, 90u8)))
         .collect();
     let mut res = MatchResult {
+        lineups: vec![],
         hg: 0,
         ag: 0,
         pens: None,

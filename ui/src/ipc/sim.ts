@@ -18,7 +18,7 @@ export interface Page<T> { total: number; items: T[] }
 export interface LedgerRow { day: number; date: string; amount: number; kind: string; label: string }
 export interface ClubDetail { club: ClubRow; stadium: string; capacity: number; colors: string; coach: string; coach_quality: number; points_penalty: number; formation: string; squad: PlayerOut[]; ledger: LedgerRow[]; totals: [string, string][] }
 export interface MatchEvent { minute: number; kind: string; home_side: boolean; player: number | null; other: number | null; x: number; y: number }
-export interface MatchResult { hg: number; ag: number; pens: [number, number] | null; extra_time: boolean; attendance: number; weather: string; events: MatchEvent[]; stats: { possession_home: number; shots: [number, number]; on_target: [number, number]; corners: [number, number]; fouls: [number, number]; offsides: [number, number]; saves: [number, number] } }
+export interface MatchResult { hg: number; ag: number; pens: [number, number] | null; extra_time: boolean; attendance: number; weather: string; events: MatchEvent[]; lineups?: [number, number, number][][]; stats: { possession_home: number; shots: [number, number]; on_target: [number, number]; corners: [number, number]; fouls: [number, number]; offsides: [number, number]; saves: [number, number] } }
 export interface MatchDetail { fixture: FixtureOut; result: MatchResult; names: Record<string, string>; uids: Record<string, string> }
 export interface NewsRow { day: number; date: string; category: string; title: string; body: string }
 export interface TransferRow { day: number; date: string; player: string; player_uid: string; from_uid: string | null; to_uid: string; fee: number; kind: string }

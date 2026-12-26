@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { sim, ATTR_LABELS, type ClubRow, type FixtureOut, type MatchDetail, type PlayerOut, type SimStatus } from "../../ipc/sim";
 import { Card, Gen, Msg, Pager, Table, useDebounced, useLoad } from "../../components/ui";
 import { useMode } from "../../theme/mode";
@@ -129,12 +129,45 @@ export function Competitions() {
 }
 
 // ---------- Match et 2D ----------
+/** Positions des 22 joueurs et du ballon à la minute `t` (terrain 105 × 68, le club à domicile attaque vers la droite). */
+function pitchView(r: MatchDetail["result"], t: number) {
+  const sides = (r.lineups ?? []).map((s) => s.map(([p, x, y]) => ({ p, x, y })));
+  for (const e of r.events) {
+    if (e.minute > t || e.player == null) continue;
+    const s = sides[e.home_side ? 0 : 1];
+    if (!s) continue;
+    if (e.kind === "sub") { const o = s.find((q) => q.p === e.other); if (o) o.p = e.player; }
+    if (e.kind === "red") { const i = s.findIndex((q) => q.p === e.player); if (i >= 0) s.splice(i, 1); }
+  }
+  const step = Math.floor(t * 4);
+  const rnd = (n: number) => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
+  const now = r.events.filter((e) => e.minute === Math.floor(t) && e.kind !== "sub" && e.kind !== "injury").pop();
+  const side = now ? (now.home_side ? 0 : 1) : rnd(Math.floor(t)) * 100 < r.stats.possession_home ? 0 : 1;
+  const team = sides[side] ?? [];
+  const holder = team.length > 1 ? 1 + Math.floor(rnd(step) * (team.length - 1)) : 0;
+  let bx = 52.5, by = 34;
+  if (now && t % 1 >= 0.25) { bx = (now.home_side ? now.x : 100 - now.x) * 1.05; by = now.y * 0.68; if (now.kind === "goal") { bx = now.home_side ? 104 : 1; by = 34; } }
+  else if (t > 0 && team[holder]) { const q = team[holder]; const d = (q.y / 100) * 80 + 10 + rnd(step + 7) * 12; bx = (side === 0 ? d : 100 - d) * 1.05; by = (side === 0 ? q.x : 100 - q.x) * 0.68; }
+  const players = sides.flatMap((s, i) => s.map((q, k) => {
+    const keeper = k === 0 && q.y < 15;
+    const push = keeper ? 0.06 : 0.42;
+    const base = 4 + q.y * 0.55;
+    const x = (i === 0 ? base : 105 - base) + (bx - 52.5) * push + (keeper ? 0 : (rnd(step * 31 + k + i * 11) - 0.5) * 4);
+    const y = (i === 0 ? q.x : 100 - q.x) * 0.68 + (by - 34) * (keeper ? 0.1 : 0.22) + (keeper ? 0 : (rnd(step * 17 + k + i * 13) - 0.5) * 3);
+    return { p: q.p, home: i === 0, x: Math.max(2, Math.min(103, x)), y: Math.max(2, Math.min(64, y)) };
+  }));
+  return { players, bx, by, goal: now?.kind === "goal" && t % 1 >= 0.25 };
+}
 export function Match({ param }: { param?: string }) {
-  const [season, id] = (param ?? "0:0").split(":").map(Number);
+  const parts = (param ?? "0:0").split(":");
+  const [season, id] = parts.map(Number);
+  const live = parts[2] === "live";
   const m = useLoad(() => sim.match(season, id), [season, id]);
   const [t, setT] = useState(0);
-  const [speed, setSpeed] = useState(0);
-  useEffect(() => { if (!speed) return; const h = setInterval(() => setT((x) => (x >= 121 ? (setSpeed(0), x) : x + 1)), 1000 / speed); return () => clearInterval(h); }, [speed]);
+  const [speed, setSpeed] = useState(live ? 1 : 0); // minutes de jeu par seconde
+  const end = m.data ? (m.data.result.pens ? 121 : m.data.result.extra_time ? 120 : 90) : 121;
+  useEffect(() => { if (!speed) return; const h = setInterval(() => setT((x) => Math.min(end, x + 0.25)), 250 / speed); return () => clearInterval(h); }, [speed, end]);
+  useEffect(() => { if (t >= end) setSpeed(0); }, [t, end]);
   if (m.error) return <Card wide title="Match"><p className="error">{m.error}</p></Card>;
   const d: MatchDetail | null = m.data;
   if (!d) return null;
@@ -145,33 +178,34 @@ export function Match({ param }: { param?: string }) {
   const score = [shown.filter((e) => e.kind === "goal" && e.home_side).length, shown.filter((e) => e.kind === "goal" && !e.home_side).length];
   const cur = shown[shown.length - 1];
   const label: Record<string, string> = { goal: "⚽ But", save: "Arrêt", miss: "Tir manqué", yellow: "🟨 Carton jaune", red: "🟥 Carton rouge", injury: "Blessure", sub: "Remplacement", offside: "Hors-jeu", pen_scored: "Tir au but réussi", pen_missed: "Tir au but manqué" };
-  const bx = cur ? (cur.home_side ? cur.x : 100 - cur.x) : 50;
-  const by = cur ? cur.y : 50;
+  const hidden = live && t < end; // en direct : ni score final ni statistiques avant la fin
+  const view = pitchView(r, t);
   return (
     <>
       <Card wide title={`${d.fixture.home || "Domicile"} ${score[0]} – ${score[1]} ${d.fixture.away || "Extérieur"}`}>
-        <p className="muted">{d.fixture.competition} · {d.fixture.date} · {r.attendance.toLocaleString("fr-FR")} spectateurs · {r.weather} · score final {r.hg}-{r.ag}{r.extra_time ? " ap" : ""}{r.pens ? ` (${r.pens[0]}-${r.pens[1]} tab)` : ""}</p>
+        <p className="muted">{d.fixture.competition} · {d.fixture.date} · {r.attendance.toLocaleString("fr-FR")} spectateurs · {r.weather} · {hidden ? "en direct" : <>score final {r.hg}-{r.ag}{r.extra_time ? " ap" : ""}{r.pens ? ` (${r.pens[0]}-${r.pens[1]} tab)` : ""}</>}</p>
         <svg viewBox="0 0 105 68" className="pitch" role="img" aria-label="Terrain">
           <defs><pattern id="turf" width="21" height="68" patternUnits="userSpaceOnUse"><rect width="10.5" height="68" fill="#12603a" /><rect x="10.5" width="10.5" height="68" fill="#0f5533" /></pattern></defs><rect x="0" y="0" width="105" height="68" className="grass" />
           <line x1="52.5" y1="0" x2="52.5" y2="68" className="mark" /><circle cx="52.5" cy="34" r="9.15" className="mark" fill="none" />
           <rect x="0" y="13.8" width="16.5" height="40.3" className="mark" fill="none" /><rect x="88.5" y="13.8" width="16.5" height="40.3" className="mark" fill="none" />
-          <circle cx={bx * 1.05} cy={by * 0.68} r="1.4" className={"ball" + (cur?.kind === "goal" ? " goal" : "")} style={{ transition: "all .4s" }} />
+          {view.players.map((p) => <g key={p.p} className={"dot " + (p.home ? "home" : "away")} style={{ transform: `translate(${p.x}px, ${p.y}px)` }}><title>{name(p.p)}</title><circle r="1.9" /><text y="4.6">{name(p.p).split(" ").slice(-1)[0]}</text></g>)}
+          <circle cx="0" cy="0" r="1.1" className={"ball" + (view.goal ? " goal" : "")} style={{ transform: `translate(${view.bx}px, ${view.by}px)` }} />
         </svg>
         <div className="form">
-          <span className="mono">{Math.min(t, r.extra_time ? 120 : 90)}′</span>
-          <input type="range" min={0} max={121} value={t} onChange={(e) => setT(Number(e.target.value))} style={{ flex: 1 }} />
-          <button className="btn" onClick={() => setSpeed(speed ? 0 : 2)}>{speed ? "Pause" : "Lecture"}</button>
-          <button className="btn" onClick={() => setSpeed(8)}>Accélérer</button>
-          <button className="btn" onClick={() => { setSpeed(0); setT(121); }}>Fin du match</button>
+          <span className="mono">{Math.floor(Math.min(t, r.extra_time ? 120 : 90))}′</span>
+          <input type="range" min={0} max={end} value={Math.floor(t)} onChange={(e) => setT(Number(e.target.value))} style={{ flex: 1 }} />
+          <button className="btn" onClick={() => { if (t >= end) setT(0); setSpeed(speed ? 0 : 1); }}>{speed ? "Pause" : "Lecture"}</button>
+          <button className="btn" onClick={() => setSpeed(speed >= 4 ? 12 : 4)}>Accélérer</button>
+          <button className="btn" onClick={() => { setSpeed(0); setT(end); }}>Fin du match</button>
         </div>
         {cur && <p><strong>{cur.minute}′ {label[cur.kind] ?? cur.kind}</strong> — <PlayerLink uid={uidOf(cur.player)}>{name(cur.player)}</PlayerLink>{cur.other != null && cur.kind === "goal" ? ` (passe de ${name(cur.other)})` : ""}{cur.kind === "sub" ? ` remplace ${name(cur.other)}` : ""}</p>}
       </Card>
-      <Card title="Statistiques">
+      {!hidden && <Card title="Statistiques">
         <Table rows={[
           ["Possession", `${r.stats.possession_home} %`, `${100 - r.stats.possession_home} %`], ["Tirs", r.stats.shots[0], r.stats.shots[1]], ["Tirs cadrés", r.stats.on_target[0], r.stats.on_target[1]],
           ["Arrêts", r.stats.saves[0], r.stats.saves[1]], ["Corners", r.stats.corners[0], r.stats.corners[1]], ["Fautes", r.stats.fouls[0], r.stats.fouls[1]], ["Hors-jeu", r.stats.offsides[0], r.stats.offsides[1]],
         ] as [string, any, any][]} cols={[{ head: "", cell: (x) => x[0] }, { head: "Domicile", cell: (x) => x[1] }, { head: "Extérieur", cell: (x) => x[2] }]} />
-      </Card>
+      </Card>}
       <Card title="Commentaires">
         <div className="feed">{shown.filter((e) => e.kind !== "miss").slice().reverse().map((e, i) => <div key={i}><span className="mono">{e.minute}′</span> {e.home_side ? "🏠" : "✈"} {label[e.kind] ?? e.kind} — <PlayerLink uid={uidOf(e.player)}>{name(e.player)}</PlayerLink>{e.kind === "goal" && e.other != null ? ` (${name(e.other)})` : ""}</div>)}</div>
       </Card>
@@ -633,7 +667,7 @@ export function Academy({ club }: { club: string | null }) {
 
 
 // ---------- Formation (composition tactique) ----------
-export function Formation({ club }: { club: string | null }) {
+export function Formation({ club, onChange }: { club: string | null; onChange?: (lineup: any, changed: boolean) => void }) {
   const { status, role } = useGame();
   const [tick, setTick] = useState(0);
   const st = useLoad(() => (status?.started && club ? sim.lineupState(club) : Promise.resolve(null)), [status?.date, club, tick]);
@@ -642,6 +676,7 @@ export function Formation({ club }: { club: string | null }) {
   const [msg, setMsg] = useState("");
   const d = st.data;
   useEffect(() => { if (d) { setLu(d.current); setSel(null); } }, [d]);
+  useEffect(() => { if (lu && d) onChange?.(lu, JSON.stringify(lu) !== JSON.stringify(d.current)); }, [lu, d]);
   if (!status?.started) return <NotStarted />;
   if (!club) return <Card wide title="Formation"><p>Cette page est réservée aux fonctions de <strong>Président</strong>, d'<strong>Entraîneur</strong> et de <strong>Sélectionneur</strong> : activez-en une dans la barre du haut.</p></Card>;
   if (!d || !lu) return null;
@@ -719,6 +754,28 @@ export function Formation({ club }: { club: string | null }) {
         {d.saved.length === 0 ? <p className="muted">Aucune pour l'instant : l'équipe est composée automatiquement tant que vous n'en enregistrez pas.</p> :
           <div className="form">{d.saved.map((n: string) => <span key={n} className="chip">{n}{d.active === n ? " (active)" : ""} <button className="link" onClick={() => void act(() => sim.lineupActivate(club, n), "Composition activée.")}>activer</button> <button className="link" onClick={() => void act(() => sim.lineupDelete(club, n), "Composition supprimée.")}>supprimer</button></span>)}</div>}
       </Card>
+    </>
+  );
+}
+
+// ---------- Avant-match ----------
+/** Dernier réglage avant un match regardé en 2D : dispositif, titulaires et banc. */
+export function PreMatch({ fixture, club, edit, onPlay }: { fixture: FixtureOut; club: string; edit: boolean; onPlay: (watch: boolean) => void }) {
+  const { role } = useGame();
+  const lineup = useRef<{ lu: any; changed: boolean } | null>(null);
+  const [error, setError] = useState("");
+  const play = async (watch: boolean) => {
+    try { if (edit && lineup.current?.changed) await sim.lineupSave(role, club, lineup.current.lu); onPlay(watch); } catch (e) { setError(String(e)); }
+  };
+  return (
+    <>
+      <Card wide title={`Avant-match — ${fixture.home} – ${fixture.away}`}>
+        <p className="muted">{fixture.competition} · {fixture.date}</p>
+        <p>{edit ? "Réglez votre dispositif, vos titulaires et votre banc ci-dessous, puis lancez le match." : "Vos fonctions ne permettent pas de modifier la composition."}</p>
+        <div className="form"><button className="btn primary" onClick={() => void play(true)}>Lancer le match en 2D</button><button className="btn" onClick={() => void play(false)}>Simuler sans regarder</button></div>
+        {error && <p className="error">{error}</p>}
+      </Card>
+      {edit && <Formation club={club} onChange={(lu, changed) => { lineup.current = { lu, changed }; }} />}
     </>
   );
 }

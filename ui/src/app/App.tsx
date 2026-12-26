@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, isTauri, type AppInfo, type WorldInfo } from "../ipc/api";
-import { sim, type SimStatus } from "../ipc/sim";
+import { sim, type FixtureOut, type SimStatus } from "../ipc/sim";
 import { PAGES, SECTIONS } from "./pages";
 import { useMode } from "../theme/mode";
 import { hueOf, Scene } from "../theme/art";
@@ -73,6 +73,41 @@ export function App() {
     await refresh();
   };
 
+  // Prochain match : regarder en 2D (avec avant-match) ou simuler.
+  const [choice, setChoice] = useState<{ club: string; fixture: FixtureOut } | null>(null);
+  const [pre, setPre] = useState<{ club: string; fixture: FixtureOut } | null>(null);
+  const nextFixture = async (club: string) => (await sim.fixtures(0, 100_000_000, club, 500)).filter((f) => f.score === null).sort((a, b) => a.day - b.day)[0];
+  const askNext = async (club: string) => {
+    const fixture = await nextFixture(club);
+    if (fixture) setChoice({ club, fixture });
+    else await advance(0, club);
+  };
+  // Avance jusqu'à la veille du match ; un tirage de coupe peut intercaler un match plus proche.
+  const prepare = async (club: string) => {
+    setChoice(null); setBusy(true); setReport(null);
+    try {
+      for (let i = 0; i < 20; i++) {
+        const fixture = await nextFixture(club);
+        const today = (await sim.status()).date;
+        if (!fixture) break;
+        const gap = Math.round((Date.parse(fixture.date) - Date.parse(today)) / 86_400_000) - 1;
+        if (gap <= 0) { setPre({ club, fixture }); setPage("avantmatch"); break; }
+        const r = await sim.advance(gap);
+        if (r.stopped !== "Date atteinte") { setReport(`${r.days} jour(s), ${r.matches} match(s) — ${r.stopped}.`); break; }
+      }
+    } catch (e) { setReport(String(e)); }
+    setBusy(false);
+    await refresh();
+  };
+  const playMatch = async (watch: boolean) => {
+    if (!pre) return;
+    setBusy(true); setReport(null);
+    try { await sim.advance(1); setParam(`${pre.fixture.season}:${pre.fixture.id}${watch ? ":live" : ""}`); setPage("match"); }
+    catch (e) { setReport(String(e)); }
+    setPre(null); setBusy(false);
+    await refresh();
+  };
+
   const world: WorldInfo | null = info?.world ?? null;
   const current = PAGES.find((p) => p.id === page);
   const started = !!status?.started;
@@ -106,7 +141,8 @@ export function App() {
       case "historique": return <G.History />;
       case "mfa": return <><G.Mfa /><D.AwardsPanel /></>;
       case "editeurs": return <G.Editors />;
-      case "match": return <G.Match param={param} />;
+      case "match": return <G.Match key={param} param={param} />;
+      case "avantmatch": return pre ? <G.PreMatch fixture={pre.fixture} club={pre.club} edit={(role === "president" || role === "coach") && pre.club === entity} onPlay={(w) => void playMatch(w)} /> : <G.Calendar />;
       case "sauvegardes": return <SavesPage world={world} onChange={refresh} />;
       case "import": return <ImportPage world={world} role={role} onChange={refresh} />;
       case "parametres": return <><SettingsPage info={info} /><section className="card"><h2>Export</h2><div className="form"><button className="btn" disabled={!started} onClick={() => void G.downloadExport("clubs")}>Exporter les clubs (JSON)</button><button className="btn" disabled={!started} onClick={() => void G.downloadExport("players")}>Exporter les joueurs (JSON)</button></div></section></>;
@@ -161,7 +197,7 @@ export function App() {
             {started && role === "player" && (activePlayer ? <span className="pill" title="Joueur incarné">{activePlayer.name}</span> : <button className="link" onClick={() => go("joueurs")}>Choisir un joueur à incarner</button>)}
             <div className="time">
               {busy ? <button className="btn" onClick={() => void sim.cancel()}>Interrompre</button> : <>
-                {nextClub && <button className="btn" disabled={!started || blocked} onClick={() => void advance(0, nextClub)}>Prochain match</button>}
+                {nextClub && <button className="btn" disabled={!started || blocked} onClick={() => void askNext(nextClub)}>Prochain match</button>}
                 <button className="btn" disabled={!started || blocked} onClick={() => void advance(1)}>+1 j</button>
                 <button className="btn" disabled={!started || blocked} onClick={() => void advance(7)}>+1 sem.</button>
                 <button className="btn" disabled={!started || blocked} onClick={() => void advance(30)}>+1 mois</button>
@@ -177,6 +213,15 @@ export function App() {
           <main className="content"><div className="grid page-in" key={page}>{body()}</div></main>
         </div>
       </div>
+      {choice && <div className="modal-back" onClick={() => setChoice(null)}><div className="card choice" onClick={(e) => e.stopPropagation()}>
+        <h2>{choice.fixture.home} – {choice.fixture.away}</h2>
+        <p className="muted">{choice.fixture.competition} · {choice.fixture.date}</p>
+        <div className="form">
+          <button className="btn primary" onClick={() => void prepare(choice.club)}>Regarder en 2D</button>
+          <button className="btn" onClick={() => { const c = choice.club; setChoice(null); void advance(0, c); }}>Simuler le match</button>
+          <button className="btn" onClick={() => setChoice(null)}>Annuler</button>
+        </div>
+      </div></div>}
       {playerUid && <V.PlayerWindow uid={playerUid} onClose={() => setPlayerUid(null)} manage={(d, reload) => <G.PlayerManage d={d} reload={reload} />} />}
       {dealId !== null && <D.DealModal id={dealId} onClose={() => { setDealId(null); void refresh(); }} />}
     </GameCtx.Provider>

@@ -1041,6 +1041,11 @@ fn match_detail(state: State<AppState>, season: i32, id: u32) -> CmdResult<Match
                 }
             }
         }
+        for p in result.get("lineups").and_then(|l| l.as_array()).into_iter().flatten().filter_map(|s| s.as_array()).flatten() {
+            if let Some(p) = p.get(0).and_then(|x| x.as_u64()) {
+                names.insert(p as usize, w.players.get(p as usize).map(|p| p.name.clone()).unwrap_or_default());
+            }
+        }
         let f = w.fixtures.iter().find(|f| f.id == id);
         let fixture = match f {
             Some(f) => FixtureOut {

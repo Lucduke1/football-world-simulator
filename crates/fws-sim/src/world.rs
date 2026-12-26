@@ -721,7 +721,14 @@ impl World {
                 fk_taker: ar.free_kick,
                 corner_taker: ar.corner,
             };
-            engine::play(&home, &away, &mut rng, knockout, agg)
+            let spots = |s: &Side, f: &str| {
+                let t = crate::tactics::get(f);
+                s.lineup.iter().zip(t.slots.iter()).map(|(&p, t)| (p, t.x as u8, t.y as u8)).collect::<Vec<_>>()
+            };
+            let lineups = vec![spots(&home, &hr.formation), spots(&away, &ar.formation)];
+            let mut out = engine::play(&home, &away, &mut rng, knockout, agg);
+            out.result.lineups = lineups;
+            out
         };
         let mut res = out.result;
         // Affluence et billetterie (provisoire).
@@ -871,6 +878,7 @@ impl World {
         stored.result = Some(res.clone());
         self.outbox.results.push((stored, res.clone()));
         let mut light = res;
+        light.lineups.clear();
         light
             .events
             .retain(|e| matches!(e.kind.as_str(), "yellow" | "red"));
