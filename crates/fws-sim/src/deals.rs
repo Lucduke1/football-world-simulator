@@ -165,15 +165,20 @@ impl World {
         // Un joueur mis sur la liste des transferts attire davantage de clubs (V0.12).
         let listed = self.listed.iter().any(|(q, _)| *q == p);
         let mut v: Vec<ClubIdx> = (0..self.clubs.len())
-            .filter(|&c| self.clubs[c].country == "MIR" && !self.clubs[c].controlled && Some(c) != pl.club && self.clubs[c].transfer_ban_until <= self.day)
-            .filter(|&c| self.clubs[c].balance / if listed { 3 } else { 4 } >= value)
+            .filter(|&c| self.clubs[c].kind == 0 && !self.clubs[c].controlled && Some(c) != pl.club && self.clubs[c].transfer_ban_until <= self.day)
+            .filter(|&c| self.clubs[c].balance / if self.clubs[c].country != "MIR" { if listed { 1 } else { 2 } } else if listed { 3 } else { 4 } >= value)
             .filter(|&c| {
                 let weakest = squads[c].iter().filter(|&&q| self.players[q].pos.line() == pl.pos.line()).map(|&q| self.players[q].gen()).min().unwrap_or(0);
                 weakest + if listed { 0 } else { 3 } < pl.gen()
             })
             .collect();
         v.sort_by_key(|&c| (std::cmp::Reverse(self.clubs[c].reputation), c));
-        v.truncate(if listed { 6 } else { 3 });
+        // Des clubs de Miréva et des clubs européens (V0.13).
+        let (mut local, mut abroad): (Vec<ClubIdx>, Vec<ClubIdx>) = v.into_iter().partition(|&c| self.clubs[c].country == "MIR");
+        local.truncate(if listed { 4 } else { 2 });
+        abroad.truncate(if listed { 3 } else { 1 });
+        let mut v = local;
+        v.extend(abroad);
         v
     }
 

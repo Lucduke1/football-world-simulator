@@ -92,3 +92,14 @@ pub const MAX_SEASON_GOALS: u16 = 60;
 pub const UEFA_SUPERCUP_2027: (&str, &str) = ("Valiant", "Bayern Munich");
 /// SuperCoupe de l'UEFA : primes PROVISOIRES du vainqueur et du finaliste, en euros.
 pub const UEFA_SUPERCUP_PRIZE: (i64, i64) = (5_000_000, 4_000_000);
+
+// ---------- V0.13 ----------
+/// Points de GEN retirés aux joueurs des clubs étrangers (équilibrage des coupes d'Europe), PROVISOIRE.
+pub const FOREIGN_MALUS: u8 = 3;
+/// Nombre maximal de matchs de suspension en attente (décision de l'utilisateur).
+pub const MAX_SUSPENSION: u8 = 3;
+/// Probabilité de blessure par minute de match, et étendue de la durée en jours (3 à 26).
+pub const INJURY_RATE: f64 = 0.0010;
+pub const INJURY_SPREAD: u64 = 24;
+/// Chance hebdomadaire, en période de transferts, qu'un club européen recrute dans le championnat de Miréva.
+pub const FOREIGN_BUY_PERCENT: u64 = 5;

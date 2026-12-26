@@ -1,6 +1,10 @@
 # Passation
 
-## État au 2026-12-26 (V0.12.0)
+## État au 2026-12-26 (V0.13.0)
+
+Réglages dans `params.rs` (section V0.13) ; `World::tune_v13` les applique une seule fois aux parties existantes. Recrutement européen : `club_life.rs`. À valider : DECISIONS.md, section V0.13.
+
+## État précédent (V0.12.0)
 
 Base King's League : `data/world/kings.json` (`kings.rs`, option de la nouvelle partie). Vie des clubs (entraîneurs, prêts, plans de dette, rotation, SuperCoupe de l'UEFA, Ballon d'Or mondial) : `club_life.rs`. Priorité des sources : texte de l'utilisateur, puis Osiris_Saison_1.xlsx, puis le fichier Mireva. À valider : DECISIONS.md, section V0.12.
 

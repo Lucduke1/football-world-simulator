@@ -13,7 +13,7 @@ fn idx(w: &World, n: &str) -> usize {
 fn the_supplied_database_is_used_exactly() {
     let w = world();
     let f = kings::file();
-    assert_eq!((f.clubs.len(), f.players.len()), (20, 439));
+    assert_eq!((f.clubs.len(), f.players.len()), (20, 441));
     for k in &f.players {
         let p = w.players.iter().find(|p| p.name == k.name && p.club.is_some_and(|c| w.clubs[c].name == k.club)).unwrap_or_else(|| panic!("{} absent", k.name));
         assert_eq!((p.gen(), p.potential, p.attrs, p.pos.label()), (k.gen, k.pot, k.attrs, k.pos.as_str()), "{}", k.name);

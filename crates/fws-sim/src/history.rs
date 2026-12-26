@@ -100,6 +100,7 @@ impl World {
     pub fn upgrade(&mut self) {
         self.purge_ballon();
         if self.version >= VERSION {
+            self.tune_v13();
             return;
         }
         let fresh = self.version == 1;
@@ -166,6 +167,7 @@ impl World {
                 *v = round_eur(*v);
             }
         }
+        self.tune_v13();
         let old_save = self.version == 0;
         self.version = VERSION;
         if old_save {

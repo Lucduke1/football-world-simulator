@@ -389,7 +389,7 @@ pub fn play(
                     }
                 }
             }
-            if rng.next_unit() < 0.0016 {
+            if rng.next_unit() < params::INJURY_RATE {
                 let hs = rng.below(2) == 0;
                 let pool: Vec<(PlayerIdx, f64)> = (if hs { &*on_h } else { &*on_a })
                     .iter()

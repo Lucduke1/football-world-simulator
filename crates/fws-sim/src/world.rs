@@ -98,6 +98,9 @@ pub struct World {
     pub uefa_supercup: Vec<(i32, String, String, String)>,
     #[serde(default)]
     pub ballon: Vec<crate::club_life::BallonYear>,
+    /// Dernier réglage d'équilibrage appliqué à la partie (V0.13).
+    #[serde(default)]
+    pub tuning: u8,
     /// Version des données (0 = partie antérieure à la V0.10).
     #[serde(default)]
     pub version: u32,
@@ -246,6 +249,7 @@ impl World {
             uefa_next: None,
             uefa_supercup: vec![],
             ballon: vec![],
+            tuning: 0,
             version: 1,
             mandates: vec![],
             cases: vec![],
@@ -738,6 +742,15 @@ impl World {
             self.pay(w, -(payroll * 4 / 100), "primes_joueurs", "Primes de victoire");
         }
         // Joueurs : stats, fatigue, forme, cartons, blessures.
+        // Chaque match de son club purge un match de suspension, que le joueur soit sur la feuille ou non (V0.13).
+        if !intl {
+            for c in [f.home, f.away] {
+                for p in self.squad(c) {
+                    let s = &mut self.players[p].suspended;
+                    *s = s.saturating_sub(1);
+                }
+            }
+        }
         for (p, m) in &out.minutes {
             let pl = &mut self.players[*p];
             if *m > 0 && intl {
@@ -751,9 +764,6 @@ impl World {
                 .fatigue
                 .saturating_add((*m as u32 * 30 / 90) as u8)
                 .min(100);
-            if pl.suspended > 0 && !intl {
-                pl.suspended -= 1;
-            }
         }
         for (p, r) in &out.ratings {
             let pl = &mut self.players[*p];
@@ -797,17 +807,17 @@ impl World {
                 "yellow" => {
                     self.players[p].stats.yellows += 1;
                     if self.players[p].stats.yellows % 5 == 0 {
-                        self.players[p].suspended += 1;
+                        self.players[p].suspended = (self.players[p].suspended + 1).min(params::MAX_SUSPENSION);
                     }
                 }
                 "red" => {
                     self.players[p].stats.reds += 1;
-                    self.players[p].suspended += 1;
+                    self.players[p].suspended = (self.players[p].suspended + 1).min(params::MAX_SUSPENSION);
                 }
                 "injury" => {
-                    let days = 3 + rng.below(40) as i64;
+                    let days = 3 + rng.below(params::INJURY_SPREAD) as i64;
                     self.players[p].injured_until = f.day + days;
-                    if days > 30 {
+                    if days > 21 {
                         let (n, c) = (
                             self.players[p].name.clone(),
                             self.clubs[if e.home_side { f.home } else { f.away }]
@@ -1289,6 +1299,7 @@ impl World {
                         self.players[p].contract_end_year = self.season
                             + 1
                             + rng.below(params::MAX_CONTRACT_YEARS as u64 - 1) as i32;
+                        self.min_contract(p);
                         self.players[p].wage =
                             generate::wage_for(self.players[p].gen(), self.level(c));
                     } else {
@@ -1353,6 +1364,7 @@ impl World {
                 }
             }
         }
+        self.refill_foreign_budgets();
         self.mark_season_start();
         self.choose_formations();
         self.ai_debt_plans();
@@ -1373,6 +1385,7 @@ impl World {
         let mut rng = WorldSeed(self.seed).stream(&format!("transfers/{}", self.day));
         // Un club ne vend plus quand son effectif devient trop court (V0.12).
         let mut size: Vec<usize> = self.squads().iter().map(|s| s.len()).collect();
+        self.foreign_recruitment(&mut size);
         for c in 0..self.clubs.len() {
             if self.clubs[c].controlled
                 || self.clubs[c].country != "MIR"
@@ -1486,6 +1499,7 @@ impl World {
         self.players[p].club = Some(to);
         self.players[p].contract_end_year =
             self.season + 1 + (self.day as i32 % params::MAX_CONTRACT_YEARS);
+        self.min_contract(p);
         self.players[p].wage = self.signing_wage(p, to, self.players[p].contract_end_year - self.season);
         self.outbox.transfers.push(Transfer {
             day: self.day,

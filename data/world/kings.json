@@ -458,5 +458,7 @@
 {"name":"Rayan Baron","club":"Aeternum","pos":"AD","gen":77,"pot":78,"attrs":[77,73,67,83,52,79],"num":7,"source":"mireva","birth":"1995-09-19","nationality":"Miréva","alt":[],"wage_year":2635000,"contract":2029},
 {"name":"Axel Dumont","club":"Aeternum","pos":"BU","gen":68,"pot":69,"attrs":[66,68,70,65,53,72],"num":9,"source":"mireva","birth":"1996-09-23","nationality":"Miréva","alt":[],"wage_year":1071000,"contract":2031},
 {"name":"Killian Combes","club":"Aeternum","pos":"BU","gen":66,"pot":71,"attrs":[63,67,73,63,59,63],"num":19,"source":"mireva","birth":"2005-04-05","nationality":"Miréva","alt":[],"wage_year":877000,"contract":2032},
-{"name":"Lars Eriksson","club":"Aeternum","pos":"BU","gen":72,"pot":72,"attrs":[70,74,61,75,57,72],"num":21,"source":"mireva","birth":"1995-06-04","nationality":"Suède","alt":[],"wage_year":1598000,"contract":2028}
+{"name":"Lars Eriksson","club":"Aeternum","pos":"BU","gen":72,"pot":72,"attrs":[70,74,61,75,57,72],"num":21,"source":"mireva","birth":"1995-06-04","nationality":"Suède","alt":[],"wage_year":1598000,"contract":2028},
+{"name":"Axel Sombret","club":"Immortal","pos":"AD","gen":77,"pot":86,"attrs":[75,74,76,74,41,63],"num":null,"source":"message","birth":"2007-08-12","nationality":"Miréva","alt":["MOC"],"wage_year":1200000,"contract":null},
+{"name":"Assan Ouédraogo","club":"Immortal","pos":"MC","gen":78,"pot":87,"attrs":[79,71,76,84,59,73],"num":25,"source":"message","birth":"2006-05-09","nationality":"Allemagne","alt":["MOC"],"wage_year":5000000,"contract":null}
 ]}

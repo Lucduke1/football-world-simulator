@@ -55,3 +55,7 @@
 - Un club étranger à l'effectif décimé peut faire moins de cinq changements.
 - Une composition enregistrée par le joueur n'est pas modifiée par la rotation.
 - Les championnats étrangers ne sont pas simulés : le Ballon d'Or compare les statistiques par match.
+
+## V0.13 — limites connues
+- Les clubs étrangers n'ont pas de revenus simulés : leur budget de recrutement est renouvelé à un minimum chaque saison.
+- Ils ne recrutent spontanément que dans les clubs de Miréva gérés par l'IA ; pour vos clubs, ils font des offres que vous pouvez refuser.

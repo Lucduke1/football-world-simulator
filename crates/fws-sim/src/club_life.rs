@@ -40,6 +40,92 @@ pub struct DebtPlan {
 }
 
 impl World {
+    // ---------- Équilibrage V0.13 ----------
+    /// Clubs étrangers : niveau légèrement baissé, contrats d'au moins deux ans ; suspensions plafonnées. Appliqué une seule fois.
+    pub(crate) fn tune_v13(&mut self) {
+        if self.tuning >= 13 {
+            return;
+        }
+        self.tuning = 13;
+        let m = params::FOREIGN_MALUS;
+        for c in self.clubs.iter_mut() {
+            if c.country != "MIR" && c.kind == 0 {
+                c.gen_range = c.gen_range.map(|(a, b)| (a.saturating_sub(m), b.saturating_sub(m)));
+            }
+        }
+        for p in 0..self.players.len() {
+            self.players[p].suspended = self.players[p].suspended.min(params::MAX_SUSPENSION);
+            if !self.players[p].club.is_some_and(|c| self.clubs[c].country != "MIR" && self.clubs[c].kind == 0) {
+                continue;
+            }
+            let pl = &mut self.players[p];
+            pl.gen_adj = pl.gen_adj.saturating_sub(m as i8);
+            pl.potential = pl.potential.saturating_sub(m).max(pl.gen());
+            if pl.start.0 > 0 {
+                pl.start.0 = pl.gen();
+            }
+            self.min_contract(p);
+        }
+    }
+
+    /// Hors championnat de Miréva, un contrat dure au moins deux ans.
+    pub(crate) fn min_contract(&mut self, p: PlayerIdx) {
+        if self.players[p].club.is_some_and(|c| self.clubs[c].country != "MIR" && self.clubs[c].kind == 0) {
+            self.players[p].contract_end_year = self.players[p].contract_end_year.max(self.season + 2);
+        }
+    }
+
+    // ---------- Recrutement par les clubs européens (V0.13) ----------
+    /// Budget de recrutement minimal des clubs étrangers, renouvelé chaque saison (leurs revenus ne sont pas simulés).
+    pub(crate) fn refill_foreign_budgets(&mut self) {
+        for c in self.clubs.iter_mut() {
+            if c.country != "MIR" && c.kind == 0 {
+                let r = (c.reputation as i64 - 60).max(2);
+                c.balance = c.balance.max((r * r / 6 + 5) * 1_000_000_00);
+            }
+        }
+    }
+
+    /// En période de transferts, un club européen achète parfois un joueur d'un club de Miréva géré par l'IA.
+    pub(crate) fn foreign_recruitment(&mut self, size: &mut [usize]) {
+        let mut rng = WorldSeed(self.seed).stream(&format!("foreign-buys/{}", self.day));
+        let squads = self.squads();
+        for c in 0..self.clubs.len() {
+            if self.clubs[c].country == "MIR" || self.clubs[c].kind != 0 || size[c] >= 30 || rng.below(100) >= params::FOREIGN_BUY_PERCENT {
+                continue;
+            }
+            let budget = self.clubs[c].balance / 2;
+            let mut g: Vec<u8> = squads[c].iter().map(|&p| self.players[p].gen()).collect();
+            g.sort_unstable_by(|a, b| b.cmp(a));
+            let Some(&level) = g.get(15.min(g.len().saturating_sub(1))) else { continue };
+            let day = WorldDay(self.day);
+            let mut v: Vec<PlayerIdx> = (0..self.players.len())
+                .filter(|&p| {
+                    let pl = &self.players[p];
+                    !pl.retired && pl.team == 0 && pl.gen() > level && pl.age(day) < 30
+                        && pl.club.is_some_and(|o| self.clubs[o].country == "MIR" && self.clubs[o].kind == 0 && !self.clubs[o].controlled && size[o] > 21)
+                        && !self.loans.iter().any(|l| l.0 == p)
+                        && self.market_value(p) <= budget
+                })
+                .collect();
+            v.sort_by_key(|&p| (std::cmp::Reverse(self.players[p].gen()), self.players[p].uid.clone()));
+            v.truncate(5);
+            if v.is_empty() {
+                continue;
+            }
+            let p = v[rng.below(v.len() as u64) as usize];
+            let (from, fee) = (self.players[p].club, self.market_value(p));
+            if self.execute_transfer(p, c, fee, "transfert").is_ok() {
+                size[c] += 1;
+                if let Some(o) = from {
+                    size[o] -= 1;
+                }
+                let (pn, cn) = (self.players[p].name.clone(), self.clubs[c].name.clone());
+                self.news("Transferts", &format!("{pn} rejoint {cn}"), &format!("Transfert à l'étranger pour {}.", Money(fee)));
+            }
+        }
+    }
+
     // ---------- Entraîneurs ----------
     fn coach_cost(&self, c: ClubIdx, quality: u8) -> i64 {
         round_eur(params::tv_monthly(self.level(c)) * quality as i64 / 400)
